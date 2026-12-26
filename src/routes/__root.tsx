@@ -9,7 +9,7 @@ const siteDescription = 'Shop fresh produce, pantry staples and everyday essenti
 
 export const Route = createRootRoute({
   head: () => ({
-    meta: [
+    meta: [{ name: 'google-site-verification', content: 'FqCfxSxiliJbOgJyhfxAYOMlQN28i0zlpKIjGMbaPjI' },
       { charSet: 'utf-8' },
       { name: 'viewport', content: 'width=device-width, initial-scale=1' },
       { title: siteName },
