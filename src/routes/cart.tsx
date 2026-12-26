@@ -1,0 +1,116 @@
+import { Link, createFileRoute } from '@tanstack/react-router'
+import { ArrowLeft, MapPin, MessageCircle, ShoppingBag, Trash2 } from 'lucide-react'
+import { useState, type FormEvent } from 'react'
+import { formatPrice } from '@/data/products'
+import { Quantity } from '@/components/ProductCard'
+import { StoreImage } from '@/components/StoreImage'
+import { useCart } from '@/lib/cart'
+import { indianMobile } from '@/lib/phone'
+import { getStore } from '@/lib/store.functions'
+
+export const Route = createFileRoute('/cart')({
+  head: () => ({ meta: [{ title: 'Shopping Cart | THIYA MART' }] }),
+  loader: () => getStore(),
+  component: CartPage,
+})
+
+function CartPage() {
+  const { products, whatsappPhone, available } = Route.useLoaderData()
+  const { ready, quantities, remove } = useCart()
+  const [error, setError] = useState('')
+  const lines = products.filter((product) => quantities[product.id]).map((product) => ({
+    product,
+    quantity: quantities[product.id],
+    amount: product.price * quantities[product.id],
+  }))
+  const missing = available ? Object.keys(quantities).filter((id) => !products.some((product) => product.id === id)) : []
+  const total = lines.reduce((sum, line) => sum + line.amount, 0)
+  const count = lines.reduce((sum, line) => sum + line.quantity, 0)
+
+  function order(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    setError('')
+    if (!available || !whatsappPhone || !lines.length || missing.length) return
+
+    const data = new FormData(event.currentTarget)
+    const name = String(data.get('name') ?? '').trim()
+    const mobile = indianMobile(String(data.get('mobile') ?? ''))
+    const address = String(data.get('address') ?? '').trim()
+    const city = String(data.get('city') ?? '').trim()
+    const pincode = String(data.get('pincode') ?? '').trim()
+    if (!mobile) return setError('Enter a valid 10-digit Indian mobile number.')
+    if (name.length < 2 || address.length < 5 || city.length < 2 || !/^[1-9]\d{5}$/.test(pincode)) {
+      return setError('Enter your name, full delivery address, town and six-digit PIN code.')
+    }
+
+    const text = [
+      'Hello THIYA MART! I would like to place an order.',
+      '',
+      ...lines.map(({ product, quantity, amount }) => `• ${product.name} (${product.unit}) × ${quantity} — ${formatPrice(amount)}`),
+      '',
+      `Items subtotal: ${formatPrice(total)}`,
+      `Name: ${name}`,
+      `Mobile: +91 ${mobile}`,
+      `Delivery address: ${address}, ${city}, Tamil Nadu ${pincode}`,
+      '',
+      'Please confirm availability, delivery charges and the final total.',
+    ].join('\n')
+    window.location.assign(`https://wa.me/${whatsappPhone}?text=${encodeURIComponent(text)}`)
+  }
+
+  return (
+    <div className="container inner-page">
+      <Link to="/" hash="shop" className="text-link back-link"><ArrowLeft size={17} /> Continue shopping</Link>
+      <div className="page-heading"><h1>Shopping cart</h1><p>Review your basket and add your delivery details.</p></div>
+      {!ready ? <div className="empty-panel" aria-busy="true"><p>Loading your cart…</p></div> : (
+        <>
+          {!available && <p className="notice" role="status">The live catalog is temporarily unavailable. Please try again before ordering.</p>}
+          {missing.length > 0 && <div className="notice missing-items" role="status"><span>Some items are no longer available.</span><button type="button" className="text-link" onClick={() => missing.forEach(remove)}>Remove unavailable items</button></div>}
+          {lines.length === 0 ? (
+            <div className="empty-panel">
+              <span className="empty-icon"><ShoppingBag size={29} /></span>
+              <h2>Your cart is empty</h2>
+              <p>Shop for your everyday favourites and add them to your cart.</p>
+              <Link to="/" hash="shop" className="button button-primary">Shop groceries</Link>
+            </div>
+          ) : (
+            <div className="cart-layout">
+              <section className="panel cart-panel" aria-labelledby="basket-heading">
+                <div className="panel-heading"><ShoppingBag size={21} /><h2 id="basket-heading">Your basket</h2><span>{count} {count === 1 ? 'item' : 'items'}</span></div>
+                <ul className="cart-lines">
+                  {lines.map(({ product, quantity, amount }) => (
+                    <li key={product.id} className="cart-line">
+                      <div className="cart-image"><StoreImage path={product.image} width={100} alt="" /></div>
+                      <div className="line-info"><h3>{product.name}</h3><p>{product.unit} · {formatPrice(product.price)} each</p></div>
+                      <Quantity product={product} quantity={quantity} />
+                      <strong>{formatPrice(amount)}</strong>
+                      <button type="button" className="icon-button remove-button" aria-label={`Remove ${product.name}`} onClick={() => remove(product.id)}><Trash2 size={17} /></button>
+                    </li>
+                  ))}
+                </ul>
+                <div className="cart-total"><span>Items subtotal</span><strong>{formatPrice(total)}</strong></div>
+                <p className="field-hint">The store confirms availability and delivery charges on WhatsApp.</p>
+              </section>
+              <section className="panel delivery-panel" aria-labelledby="delivery-heading">
+                <div className="panel-heading"><MapPin size={21} /><h2 id="delivery-heading">Delivery details</h2></div>
+                <form className="field-stack" onSubmit={order} onChange={() => error && setError('')}>
+                  <label>Full name<input name="name" placeholder="Enter your name" autoComplete="name" minLength={2} maxLength={80} required /></label>
+                  <label>Mobile number<span className="phone-field"><span>+91</span><input name="mobile" type="tel" inputMode="tel" autoComplete="tel-national" placeholder="10-digit mobile number" maxLength={18} required /></span></label>
+                  <label>Delivery address<textarea name="address" autoComplete="street-address" placeholder="House number, street and locality" minLength={5} maxLength={240} rows={3} required /></label>
+                  <div className="field-row">
+                    <label>Town / city<input name="city" autoComplete="address-level2" placeholder="Town or city" minLength={2} maxLength={60} required /></label>
+                    <label>PIN code<input name="pincode" autoComplete="postal-code" inputMode="numeric" placeholder="6-digit PIN" pattern="[1-9][0-9]{5}" maxLength={6} required /></label>
+                  </div>
+                  {error && <p className="error-text" role="alert">{error}</p>}
+                  {available && !whatsappPhone && <p className="notice">WhatsApp ordering opens once THIYA MART sets its store number.</p>}
+                  <button type="submit" className="button button-primary order-button" disabled={!available || !whatsappPhone || missing.length > 0}><MessageCircle size={20} /> Order on WhatsApp</button>
+                  <p className="field-hint">Review and send your order in WhatsApp to share your delivery details with the store.</p>
+                </form>
+              </section>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  )
+}

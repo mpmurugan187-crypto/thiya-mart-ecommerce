@@ -1,0 +1,104 @@
+import { createServerFn } from '@tanstack/react-start'
+import { setResponseHeader } from '@tanstack/react-start/server'
+import { getUser } from '@netlify/identity'
+import { asc, desc, eq } from 'drizzle-orm'
+import { z } from 'zod'
+import { getDb } from '../../db/index'
+import { products, storeSettings } from '../../db/schema'
+import { categories, sampleProducts } from '@/data/products'
+
+const OWNER_ID = '6b2f6af2b7db06332dda2bbc'
+const STORE_ID = 'thiya-mart'
+
+type NetlifyRuntime = typeof globalThis & {
+  Netlify?: { context?: { user?: { id: string } } | null }
+}
+
+async function adminIdentity() {
+  const owner = (globalThis as NetlifyRuntime).Netlify?.context?.user?.id === OWNER_ID
+  if (owner) return { access: 'owner' } as const
+
+  const user = await getUser()
+  return { access: user?.roles.includes('admin') ? 'admin' : user ? 'denied' : 'guest' } as const
+}
+
+async function requireAdmin() {
+  const identity = await adminIdentity()
+  if (identity.access !== 'owner' && identity.access !== 'admin') {
+    throw new Error('Administrator access is required.')
+  }
+}
+
+async function readStore() {
+  const [items, [settings]] = await Promise.all([
+    getDb().select().from(products).orderBy(desc(products.featured), asc(products.position), asc(products.name)),
+    getDb().select().from(storeSettings).where(eq(storeSettings.id, STORE_ID)).limit(1),
+  ])
+  return { products: items, whatsappPhone: settings?.whatsappPhone ?? '', available: true }
+}
+
+export const getStore = createServerFn({ method: 'GET' }).handler(async () => {
+  setResponseHeader('Cache-Control', 'no-store')
+  try {
+    return await readStore()
+  } catch {
+    return { products: sampleProducts, whatsappPhone: '', available: false }
+  }
+})
+
+export const getAdmin = createServerFn({ method: 'GET' }).handler(async () => {
+  setResponseHeader('Cache-Control', 'private, no-store')
+  const identity = await adminIdentity()
+  if (identity.access === 'guest' || identity.access === 'denied') {
+    return { ...identity, store: null }
+  }
+  return { ...identity, store: await readStore() }
+})
+
+const productInput = z.object({
+  id: z.string().min(1).max(80).optional(),
+  name: z.string().trim().min(2).max(100),
+  category: z.enum(categories.map((category) => category.id)),
+  unit: z.string().trim().min(1).max(36),
+  price: z.number().int().min(1).max(10000000),
+  image: z.string().trim().max(600).refine((value) => {
+    if (/^\/img\/[a-z0-9-]+\.(webp|jpe?g|png)$/i.test(value)) return true
+    try {
+      const url = new URL(value)
+      return url.protocol === 'https:' && !url.username && !url.password
+    } catch {
+      return false
+    }
+  }, 'Choose a store image or enter an HTTPS image URL.'),
+  featured: z.boolean(),
+})
+
+export const saveProduct = createServerFn({ method: 'POST' })
+  .validator(productInput)
+  .handler(async ({ data: { id, ...fields } }) => {
+    await requireAdmin()
+    if (id) {
+      const [updated] = await getDb().update(products).set(fields).where(eq(products.id, id)).returning({ id: products.id })
+      if (!updated) throw new Error('This product has already been removed.')
+    } else {
+      await getDb().insert(products).values({ ...fields, id: crypto.randomUUID() })
+    }
+    return { success: true }
+  })
+
+export const removeProduct = createServerFn({ method: 'POST' })
+  .validator(z.string().min(1).max(80))
+  .handler(async ({ data: id }) => {
+    await requireAdmin()
+    await getDb().delete(products).where(eq(products.id, id))
+    return { success: true }
+  })
+
+export const saveWhatsAppPhone = createServerFn({ method: 'POST' })
+  .validator(z.string().regex(/^91[6-9]\d{9}$/))
+  .handler(async ({ data: whatsappPhone }) => {
+    await requireAdmin()
+    await getDb().insert(storeSettings).values({ id: STORE_ID, whatsappPhone })
+      .onConflictDoUpdate({ target: storeSettings.id, set: { whatsappPhone } })
+    return { success: true }
+  })
