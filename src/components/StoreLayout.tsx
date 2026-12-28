@@ -69,7 +69,6 @@ export function Wordmark() {
 function SearchBox() {
   const navigate = useNavigate()
   const location = useLocation()
-  const { t } = useStoreLanguage()
   const activeSearch = location.pathname === '/' ? new URLSearchParams(location.searchStr).get('q') ?? '' : ''
   return <SearchForm key={activeSearch} initialQuery={activeSearch} onSearch={(q) => void navigate({
     to: '/', search: { q }, hash: 'shop',
