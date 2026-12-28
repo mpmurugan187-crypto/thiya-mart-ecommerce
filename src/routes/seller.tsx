@@ -2,7 +2,7 @@ import { Link, createFileRoute, useRouter } from '@tanstack/react-router'
 import { login, logout } from '@netlify/identity'
 import { useState, type FormEvent } from 'react'
 import { categories, formatPrice } from '@/data/products'
-import { getSellerDashboard, getSellerOrders, removeSellerProduct, saveSellerProduct } from '@/lib/store.functions'
+import { getSellerDashboard, getSellerOrders, removeSellerProduct, saveSellerProduct, updateSellerOrderStatus } from '@/lib/store.functions'
 
 export const Route = createFileRoute('/seller')({
   head: () => ({ meta: [{ title: 'Seller dashboard | THIYA MART' }, { name: 'robots', content: 'noindex' }] }),
@@ -20,7 +20,18 @@ function SellerDashboardPage() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
-  const [editing, setEditing] = useState<string | null>(null)
+  const [editing, setEditing] = useState<string | null>(null)\n  const [updatingOrder, setUpdatingOrder] = useState('')
+
+  async function updateOrder(orderId: string, status: string) {
+    setUpdatingOrder(orderId); setError('')
+    try {
+      await updateSellerOrderStatus({ data: { orderId, status: status as 'confirmed' | 'processing' | 'shipped' | 'delivered' | 'cancelled' } })
+      await router.invalidate()
+      setNotice('Your order fulfilment status was updated.')
+    } catch {
+      setError('Could not update this order status.')
+    } finally { setUpdatingOrder('') }
+  }
 
   async function signIn(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -113,7 +124,7 @@ function SellerDashboardPage() {
         <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
           <h3>{order.reference}</h3><strong>{formatPrice(order.subtotal)}</strong>
         </div>
-        <p><strong>Order status:</strong> {order.status} · <small>{new Date(order.createdAt).toLocaleString()}</small></p>
+        <p><strong>Your fulfilment:</strong> {order.status.replaceAll('_', ' ')} · <strong>Marketplace:</strong> {order.marketplaceStatus}</p><p><small>{new Date(order.createdAt).toLocaleString()}</small></p><label>Update your fulfilment status<select value={order.status === 'awaiting_seller' ? 'confirmed' : order.status} disabled={updatingOrder === order.id || !!updatingOrder} onChange={event => void updateOrder(order.id, event.currentTarget.value)}><option value="confirmed">Confirmed</option><option value="processing">Processing</option><option value="shipped">Shipped</option><option value="delivered">Delivered</option><option value="cancelled">Cancelled</option></select></label>
         <ul>{order.items.map((item, index) => <li key={item.productId + '-' + index}>{item.name} ({item.unit}) × {item.quantity} · {formatPrice(item.unitPrice * item.quantity)}</li>)}</ul>
         <p><strong>Delivery:</strong> {order.customerName} · <a href={`tel:${order.phone}`}>{order.phone}</a></p>
         <p>{order.address}, {order.city}, Tamil Nadu {order.pincode}</p>
