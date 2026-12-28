@@ -56,7 +56,7 @@ function AdminCommissionsPage() {
       <h2>{entry.orderReference}</h2><p><strong>Seller:</strong> {entry.sellerName}</p>
       <p>Sale value: {formatPrice(entry.grossAmount)}</p>
       <p>THIYA MART 5% commission: {formatPrice(entry.commissionAmount)}</p>
-      <p>GST on commission (seller-borne; 18% configured rate): {formatPrice(entry.commissionTaxAmount)}</p>
+      <p>GST on commission (only after seller's monthly commission exceeds ₹1,00,000; provisional 18% rate): {formatPrice(entry.commissionTaxAmount)}</p>
       <p><strong>Total deduction: {formatPrice(entry.commissionAmount + entry.commissionTaxAmount)}</strong></p>
       <p><strong>Seller payable: {formatPrice(entry.sellerAmount)}</strong></p>
       <p><small>Recorded: {new Date(entry.createdAt).toLocaleString()} · {entry.status}</small></p>
