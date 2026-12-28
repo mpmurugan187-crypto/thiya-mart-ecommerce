@@ -79,3 +79,17 @@ export const sellerOrderStatuses = pgTable('seller_order_statuses', {
 }, (table) => [
   uniqueIndex('seller_order_statuses_order_seller_idx').on(table.orderId, table.sellerId),
 ])
+
+
+export const sellerCommissionEntries = pgTable('seller_commission_entries', {
+  id: text().primaryKey(),
+  orderId: text('order_id').notNull().references(() => orders.id),
+  sellerId: text('seller_id').notNull().references(() => sellerApplications.id),
+  grossAmount: integer('gross_amount').notNull(),
+  commissionAmount: integer('commission_amount').notNull(),
+  sellerAmount: integer('seller_amount').notNull(),
+  status: text().notNull().default('earned'),
+  createdAt: text('created_at').notNull(),
+}, (table) => [
+  uniqueIndex('seller_commission_entries_order_seller_idx').on(table.orderId, table.sellerId),
+])
