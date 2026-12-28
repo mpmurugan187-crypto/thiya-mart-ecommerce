@@ -19,7 +19,7 @@ async function adminIdentity() {
   if (owner) return { access: 'owner' } as const
 
   const user = await getUser()
-  return { access: user?.roles.includes('admin') ? 'admin' : user ? 'denied' : 'guest' } as const
+  return { access: user?.roles?.includes('admin') ? 'admin' : user ? 'denied' : 'guest' } as const
 }
 
 async function requireAdmin() {
