@@ -1,4 +1,4 @@
-import { Link, createFileRoute, useRouter } from '@tanstack/react-router'
+import { Link, createFileRoute } from '@tanstack/react-router'
 import { handleAuthCallback, login, logout, requestPasswordRecovery, signup, updateUser } from '@netlify/identity'
 import { useEffect, useState, type FormEvent } from 'react'
 import { formatPrice } from '@/data/products'
@@ -14,7 +14,6 @@ type AccountMode = 'login' | 'signup' | 'recovery' | 'reset'
 
 function CustomerAccountPage() {
   const data = Route.useLoaderData()
-  const router = useRouter()
   const [mode, setMode] = useState<AccountMode>('login')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
