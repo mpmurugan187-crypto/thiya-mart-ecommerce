@@ -87,6 +87,7 @@ export const sellerCommissionEntries = pgTable('seller_commission_entries', {
   sellerId: text('seller_id').notNull().references(() => sellerApplications.id),
   grossAmount: integer('gross_amount').notNull(),
   commissionAmount: integer('commission_amount').notNull(),
+  commissionTaxAmount: integer('commission_tax_amount').notNull().default(0),
   sellerAmount: integer('seller_amount').notNull(),
   status: text().notNull().default('earned'),
   payoutId: text('payout_id'),
