@@ -143,7 +143,7 @@ export const submitSellerApplication = createServerFn({ method: 'POST' })
       businessType: data.businessType,
       address: data.address,
       termsAcceptedAt: new Date().toISOString(),
-      termsVersion: 'seller-terms-v2-2026-12-28',
+      termsVersion: 'seller-terms-v3-2026-12-28',
       status: 'pending',
       createdAt: new Date().toISOString(),
     })
@@ -602,8 +602,22 @@ async function createCommissionEntriesForOrder(orderId: string) {
   const createdAt = new Date().toISOString()
   for (const [sellerId, grossAmount] of totals) {
     const commissionAmount = Math.round(grossAmount * 0.05)
-    // Seller-borne tax on THIYA MART's marketplace commission. Confirm rate/treatment with the marketplace tax adviser before production.
-    const commissionTaxAmount = Math.round(commissionAmount * 0.18)
+    // Business rule requested by the owner: consider the seller's cumulative marketplace commission for this UTC calendar month.
+    // ₹1,00,000 = 10,000,000 paise. The 18% rate is provisional and must be confirmed by a GST professional before production.
+    const now = new Date(createdAt)
+    const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString()
+    const monthEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toISOString()
+    const monthEntries = await getDb().select({
+      commissionAmount: sellerCommissionEntries.commissionAmount,
+      createdAt: sellerCommissionEntries.createdAt,
+    }).from(sellerCommissionEntries).where(eq(sellerCommissionEntries.sellerId, sellerId))
+    const commissionAlreadyThisMonth = monthEntries
+      .filter((entry) => entry.createdAt >= monthStart && entry.createdAt < monthEnd)
+      .reduce((sum, entry) => sum + entry.commissionAmount, 0)
+    const monthlyCommissionAfterThisSale = commissionAlreadyThisMonth + commissionAmount
+    const commissionTaxAmount = monthlyCommissionAfterThisSale > 10_000_000
+      ? Math.round(commissionAmount * 0.18)
+      : 0
     await getDb().insert(sellerCommissionEntries).values({
       id: crypto.randomUUID(),
       orderId,
