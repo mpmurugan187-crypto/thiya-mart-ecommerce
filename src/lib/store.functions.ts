@@ -132,3 +132,27 @@ export const submitSellerApplication = createServerFn({ method: 'POST' })
     })
     return { success: true, reference }
   })
+
+
+export const getSellerApplications = createServerFn({ method: 'GET' }).handler(async () => {
+  setResponseHeader('Cache-Control', 'private, no-store')
+  await requireAdmin()
+  return getDb().select().from(sellerApplications).orderBy(desc(sellerApplications.createdAt))
+})
+
+const sellerReviewInput = z.object({
+  id: z.string().uuid(),
+  status: z.enum(['approved', 'rejected']),
+})
+
+export const reviewSellerApplication = createServerFn({ method: 'POST' })
+  .validator(sellerReviewInput)
+  .handler(async ({ data }) => {
+    await requireAdmin()
+    const [updated] = await getDb().update(sellerApplications)
+      .set({ status: data.status })
+      .where(eq(sellerApplications.id, data.id))
+      .returning({ id: sellerApplications.id })
+    if (!updated) throw new Error('Seller application not found.')
+    return { success: true }
+  })
