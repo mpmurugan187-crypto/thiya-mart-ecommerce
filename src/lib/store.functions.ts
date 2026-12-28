@@ -140,7 +140,7 @@ async function requireApprovedSeller() {
   const email = user?.email?.trim().toLowerCase()
   if (!user || !email) throw new Error('Sign in with your approved seller account.')
   const [application] = await getDb().select().from(sellerApplications)
-    .where(eq(sellerApplications.email, email)).limit(1)
+    .where(and(eq(sellerApplications.email, email), eq(sellerApplications.status, 'approved'))).limit(1)
   if (!application || application.status !== 'approved') {
     throw new Error('An approved THIYA MART seller application is required.')
   }
