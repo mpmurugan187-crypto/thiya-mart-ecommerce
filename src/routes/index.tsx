@@ -1,6 +1,7 @@
 import { Link, createFileRoute } from '@tanstack/react-router'
 import { ArrowRight, Leaf, MessageCircle, SearchX, ShoppingBasket, Truck } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
+import { handleAuthCallback } from '@netlify/identity'
 import { categories, categoryName, imageSrc } from '@/data/products'
 import { ProductCard } from '@/components/ProductCard'
 import { StoreImage } from '@/components/StoreImage'
@@ -17,6 +18,10 @@ export const Route = createFileRoute('/')({
 
 function Storefront() {
   const { products, available } = Route.useLoaderData()
+  useEffect(() => {
+    if (!window.location.hash) return
+    void handleAuthCallback().catch(() => undefined)
+  }, [])
   const { q, category } = Route.useSearch()
   const [sort, setSort] = useState('featured')
   const terms = q?.toLocaleLowerCase('en-IN').split(/\s+/) ?? []
