@@ -293,10 +293,10 @@ export const getComplaintStatus = createServerFn({ method: 'GET' })
 
 const placeOrderInput = z.object({
   customerName: z.string().trim().min(2).max(100),
-  phone: z.string().regex(/^[6-9]\\d{9}$/),
+  phone: z.string().regex(/^[6-9]\d{9}$/),
   address: z.string().trim().min(5).max(240),
   city: z.string().trim().min(2).max(60),
-  pincode: z.string().regex(/^[1-9]\\d{5}$/),
+  pincode: z.string().regex(/^[1-9]\d{5}$/),
   items: z.array(z.object({
     productId: z.string().min(1).max(80),
     quantity: z.number().int().min(1).max(20),
