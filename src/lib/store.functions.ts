@@ -615,8 +615,11 @@ async function createCommissionEntriesForOrder(orderId: string) {
       .filter((entry) => entry.createdAt >= monthStart && entry.createdAt < monthEnd)
       .reduce((sum, entry) => sum + entry.commissionAmount, 0)
     const monthlyCommissionAfterThisSale = commissionAlreadyThisMonth + commissionAmount
-    const commissionTaxAmount = monthlyCommissionAfterThisSale > 10_000_000
-      ? Math.round(commissionAmount * 0.18)
+    const commissionTaxAmount = Math.round(commissionAmount * 0.18)
+    // Below ₹1,00,000 monthly commission: seller bears this commission tax.
+    // At/above ₹1,00,000: THIYA MART bears it; do not deduct it from seller settlement.
+    const sellerBorneCommissionTaxAmount = monthlyCommissionAfterThisSale < 10_000_000
+      ? commissionTaxAmount
       : 0
     await getDb().insert(sellerCommissionEntries).values({
       id: crypto.randomUUID(),
@@ -625,7 +628,8 @@ async function createCommissionEntriesForOrder(orderId: string) {
       grossAmount,
       commissionAmount,
       commissionTaxAmount,
-      sellerAmount: grossAmount - commissionAmount - commissionTaxAmount,
+      platformBorneCommissionTaxAmount: commissionTaxAmount - sellerBorneCommissionTaxAmount,
+      sellerAmount: grossAmount - commissionAmount - sellerBorneCommissionTaxAmount,
       status: 'earned',
       createdAt,
     }).onConflictDoNothing({
