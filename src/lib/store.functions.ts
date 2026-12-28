@@ -5,7 +5,7 @@ import { getUser } from '@netlify/identity'
 import { and, asc, desc, eq, inArray } from 'drizzle-orm'
 import { z } from 'zod'
 import { getDb } from '../../db/index'
-import { customerComplaints, orders, products, sellerApplications, sellerOrderStatuses, storeSettings } from '../../db/schema'
+import { customerComplaints, orders, products, sellerApplications, sellerCommissionEntries, sellerOrderStatuses, storeSettings } from '../../db/schema'
 import { categories, sampleProducts } from '@/data/products'
 
 const OWNER_ID = '6b2f6af2b7db06332dda2bbc'
@@ -547,6 +547,7 @@ export const verifyRazorpayPayment = createServerFn({ method: 'POST' })
         throw new Error('Payment was received but the order update needs support review.')
       }
     }
+    await createCommissionEntriesForOrder(order.id)
     return { success: true, reference: order.reference }
   })
 
@@ -578,6 +579,74 @@ export const getAdminOrders = createServerFn({ method: 'GET' }).handler(async ()
   return getDb().select().from(orders).orderBy(desc(orders.createdAt))
 })
 
+
+async function createCommissionEntriesForOrder(orderId: string) {
+  const [order] = await getDb().select().from(orders).where(eq(orders.id, orderId)).limit(1)
+  if (!order || order.status !== 'delivered' || order.paymentStatus !== 'paid') return
+  let items: Array<{ sellerId?: string | null; unitPrice?: number; quantity?: number }> = []
+  try {
+    const parsed: unknown = JSON.parse(order.items)
+    if (Array.isArray(parsed)) items = parsed
+  } catch {
+    throw new Error('Order item data is invalid; commission entries were not created.')
+  }
+  const totals = new Map<string, number>()
+  for (const item of items) {
+    if (!item.sellerId) continue
+    const lineTotal = Number(item.unitPrice) * Number(item.quantity)
+    if (!Number.isSafeInteger(lineTotal) || lineTotal < 0) {
+      throw new Error('Order contains invalid item amounts; commission entries were not created.')
+    }
+    totals.set(item.sellerId, (totals.get(item.sellerId) ?? 0) + lineTotal)
+  }
+  const createdAt = new Date().toISOString()
+  for (const [sellerId, grossAmount] of totals) {
+    const commissionAmount = Math.round(grossAmount * 0.05)
+    await getDb().insert(sellerCommissionEntries).values({
+      id: crypto.randomUUID(),
+      orderId,
+      sellerId,
+      grossAmount,
+      commissionAmount,
+      sellerAmount: grossAmount - commissionAmount,
+      status: 'earned',
+      createdAt,
+    }).onConflictDoNothing({
+      target: [sellerCommissionEntries.orderId, sellerCommissionEntries.sellerId],
+    })
+  }
+}
+
+export const getAdminCommissions = createServerFn({ method: 'GET' }).handler(async () => {
+  setResponseHeader('Cache-Control', 'private, no-store')
+  await requireAdmin()
+  return getDb().select({
+    id: sellerCommissionEntries.id,
+    orderReference: orders.reference,
+    sellerName: sellerApplications.businessName,
+    grossAmount: sellerCommissionEntries.grossAmount,
+    commissionAmount: sellerCommissionEntries.commissionAmount,
+    sellerAmount: sellerCommissionEntries.sellerAmount,
+    status: sellerCommissionEntries.status,
+    createdAt: sellerCommissionEntries.createdAt,
+  }).from(sellerCommissionEntries)
+    .innerJoin(orders, eq(sellerCommissionEntries.orderId, orders.id))
+    .innerJoin(sellerApplications, eq(sellerCommissionEntries.sellerId, sellerApplications.id))
+    .orderBy(desc(sellerCommissionEntries.createdAt))
+})
+
+export const markCashOnDeliveryCollected = createServerFn({ method: 'POST' })
+  .validator(z.string().uuid())
+  .handler(async ({ data: orderId }) => {
+    await requireAdmin()
+    const [updated] = await getDb().update(orders).set({ paymentStatus: 'paid' })
+      .where(and(eq(orders.id, orderId), eq(orders.paymentMethod, 'cash_on_delivery'), eq(orders.paymentStatus, 'pending')))
+      .returning({ id: orders.id })
+    if (!updated) throw new Error('Only pending Cash on Delivery orders can be marked as collected.')
+    await createCommissionEntriesForOrder(orderId)
+    return { success: true }
+  })
+
 const orderStatusInput = z.object({
   id: z.string().uuid(),
   status: z.enum(['placed', 'confirmed', 'processing', 'shipped', 'delivered', 'cancelled']),
@@ -590,6 +659,7 @@ export const updateOrderStatus = createServerFn({ method: 'POST' })
     const [updated] = await getDb().update(orders).set({ status: data.status })
       .where(eq(orders.id, data.id)).returning({ id: orders.id })
     if (!updated) throw new Error('Order not found.')
+    await createCommissionEntriesForOrder(data.id)
     return { success: true }
   })
 
