@@ -9,6 +9,8 @@ export const sellerApplications = pgTable('seller_applications', {
   businessName: text('business_name').notNull(),
   businessType: text('business_type').notNull(),
   address: text().notNull(),
+  termsAcceptedAt: text('terms_accepted_at'),
+  termsVersion: text('terms_version'),
   status: text().notNull().default('pending'),
   createdAt: text('created_at').notNull(),
 })
