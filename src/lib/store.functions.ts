@@ -134,6 +134,63 @@ export const submitSellerApplication = createServerFn({ method: 'POST' })
   })
 
 
+
+async function requireApprovedSeller() {
+  const user = await getUser()
+  const email = user?.email?.trim().toLowerCase()
+  if (!user || !email) throw new Error('Sign in with your approved seller account.')
+  const [application] = await getDb().select().from(sellerApplications)
+    .where(eq(sellerApplications.email, email)).limit(1)
+  if (!application || application.status !== 'approved') {
+    throw new Error('An approved THIYA MART seller application is required.')
+  }
+  return { user, application }
+}
+
+export const getSellerDashboard = createServerFn({ method: 'GET' }).handler(async () => {
+  setResponseHeader('Cache-Control', 'private, no-store')
+  const user = await getUser()
+  if (!user) return { access: 'guest' as const, application: null, products: [] }
+  const email = user.email?.trim().toLowerCase()
+  if (!email) return { access: 'pending' as const, application: null, products: [] }
+  const [application] = await getDb().select().from(sellerApplications)
+    .where(eq(sellerApplications.email, email)).limit(1)
+  if (!application || application.status !== 'approved') {
+    return { access: 'pending' as const, application: application ?? null, products: [] }
+  }
+  const items = await getDb().select().from(products)
+    .where(eq(products.sellerId, application.id))
+    .orderBy(desc(products.featured), asc(products.position), asc(products.name))
+  return { access: 'seller' as const, application, products: items }
+})
+
+export const saveSellerProduct = createServerFn({ method: 'POST' })
+  .validator(productInput)
+  .handler(async ({ data: { id, ...fields } }) => {
+    const { application } = await requireApprovedSeller()
+    if (id) {
+      const [updated] = await getDb().update(products).set(fields)
+        .where(eq(products.id, id)).returning({ id: products.id, sellerId: products.sellerId })
+      if (!updated || updated.sellerId !== application.id) throw new Error('You can only edit your own products.')
+    } else {
+      await getDb().insert(products).values({ ...fields, id: crypto.randomUUID(), sellerId: application.id })
+    }
+    return { success: true }
+  })
+
+export const removeSellerProduct = createServerFn({ method: 'POST' })
+  .validator(z.string().min(1).max(80))
+  .handler(async ({ data: id }) => {
+    const { application } = await requireApprovedSeller()
+    const [owned] = await getDb().select({ id: products.id }).from(products)
+      .where(eq(products.id, id)).limit(1)
+    if (!owned) throw new Error('Product not found.')
+    const [removed] = await getDb().delete(products)
+      .where(eq(products.id, id)).returning({ id: products.id })
+    if (!removed) throw new Error('Product not found.')
+    return { success: true }
+  })
+
 export const getSellerApplications = createServerFn({ method: 'GET' }).handler(async () => {
   setResponseHeader('Cache-Control', 'private, no-store')
   await requireAdmin()
