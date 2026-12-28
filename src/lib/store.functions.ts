@@ -143,7 +143,7 @@ export const submitSellerApplication = createServerFn({ method: 'POST' })
       businessType: data.businessType,
       address: data.address,
       termsAcceptedAt: new Date().toISOString(),
-      termsVersion: 'seller-terms-v1-2026-12-28',
+      termsVersion: 'seller-terms-v2-2026-12-28',
       status: 'pending',
       createdAt: new Date().toISOString(),
     })
