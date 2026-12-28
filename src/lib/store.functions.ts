@@ -31,7 +31,20 @@ async function requireAdmin() {
 
 async function readStore() {
   const [items, [settings]] = await Promise.all([
-    getDb().select().from(products).orderBy(desc(products.featured), asc(products.position), asc(products.name)),
+    getDb().select({
+      id: products.id,
+      name: products.name,
+      category: products.category,
+      unit: products.unit,
+      price: products.price,
+      image: products.image,
+      featured: products.featured,
+      position: products.position,
+      sellerId: products.sellerId,
+      sellerName: sellerApplications.businessName,
+    }).from(products)
+      .leftJoin(sellerApplications, eq(products.sellerId, sellerApplications.id))
+      .orderBy(desc(products.featured), asc(products.position), asc(products.name)),
     getDb().select().from(storeSettings).where(eq(storeSettings.id, STORE_ID)).limit(1),
   ])
   return { products: items, whatsappPhone: settings?.whatsappPhone ?? '', available: true }
