@@ -650,6 +650,7 @@ export const getSellerPayoutData = createServerFn({ method: 'GET' }).handler(asy
       orderId: sellerCommissionEntries.orderId,
       grossAmount: sellerCommissionEntries.grossAmount,
       commissionAmount: sellerCommissionEntries.commissionAmount,
+      commissionTaxAmount: sellerCommissionEntries.commissionTaxAmount,
       sellerAmount: sellerCommissionEntries.sellerAmount,
       status: sellerCommissionEntries.status,
       createdAt: sellerCommissionEntries.createdAt,
