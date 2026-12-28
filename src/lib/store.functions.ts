@@ -4,7 +4,7 @@ import { getUser } from '@netlify/identity'
 import { asc, desc, eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { getDb } from '../../db/index'
-import { products, sellerApplications, storeSettings } from '../../db/schema'
+import { customerComplaints, products, sellerApplications, storeSettings } from '../../db/schema'
 import { categories, sampleProducts } from '@/data/products'
 
 const OWNER_ID = '6b2f6af2b7db06332dda2bbc'
@@ -154,5 +154,52 @@ export const reviewSellerApplication = createServerFn({ method: 'POST' })
       .where(eq(sellerApplications.id, data.id))
       .returning({ id: sellerApplications.id })
     if (!updated) throw new Error('Seller application not found.')
+    return { success: true }
+  })
+
+
+const complaintInput = z.object({
+  customerName: z.string().trim().min(2).max(100),
+  email: z.email().max(254),
+  phone: z.string().regex(/^[6-9]\\d{9}$/, 'Enter a valid 10-digit Indian mobile number.'),
+  orderReference: z.string().trim().max(80).optional().default(''),
+  subject: z.string().trim().min(3).max(120),
+  message: z.string().trim().min(10).max(2000),
+})
+
+export const submitCustomerComplaint = createServerFn({ method: 'POST' })
+  .validator(complaintInput)
+  .handler(async ({ data }) => {
+    const id = crypto.randomUUID()
+    const reference = `TM-CMP-${Date.now().toString(36).toUpperCase()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`
+    await getDb().insert(customerComplaints).values({
+      id, reference, customerName: data.customerName,
+      email: data.email.toLowerCase(), phone: data.phone,
+      orderReference: data.orderReference ?? '', subject: data.subject,
+      message: data.message, status: 'open', createdAt: new Date().toISOString(),
+    })
+    return { success: true, reference }
+  })
+
+export const getCustomerComplaints = createServerFn({ method: 'GET' }).handler(async () => {
+  setResponseHeader('Cache-Control', 'private, no-store')
+  await requireAdmin()
+  return getDb().select().from(customerComplaints).orderBy(desc(customerComplaints.createdAt))
+})
+
+const complaintStatusInput = z.object({
+  id: z.string().uuid(),
+  status: z.enum(['open', 'in_progress', 'resolved', 'closed']),
+})
+
+export const updateComplaintStatus = createServerFn({ method: 'POST' })
+  .validator(complaintStatusInput)
+  .handler(async ({ data }) => {
+    await requireAdmin()
+    const [updated] = await getDb().update(customerComplaints)
+      .set({ status: data.status })
+      .where(eq(customerComplaints.id, data.id))
+      .returning({ id: customerComplaints.id })
+    if (!updated) throw new Error('Complaint not found.')
     return { success: true }
   })
