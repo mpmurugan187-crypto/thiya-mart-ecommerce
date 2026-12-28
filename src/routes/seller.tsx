@@ -140,7 +140,8 @@ function SellerDashboardPage() {
       {data.payouts.entries.length ? <div className="field-stack">{data.payouts.entries.map(entry => <article className="panel" key={entry.id} style={{ padding: 14 }}>
         <p>Sale value: {formatPrice(entry.grossAmount)}</p>
         <p>THIYA MART 5% commission: {formatPrice(entry.commissionAmount)}</p>
-        <p>GST on commission (only after monthly commission exceeds ₹1,00,000; provisional rate): {formatPrice(entry.commissionTaxAmount)}</p>
+        <p>GST you bear (when your monthly commission is below ₹1,00,000): {formatPrice(entry.commissionTaxAmount - entry.platformBorneCommissionTaxAmount)}</p>
+        <p>GST THIYA MART bears (when monthly commission is ₹1,00,000 or more): {formatPrice(entry.platformBorneCommissionTaxAmount)}</p>
         <p><strong>Your amount: {formatPrice(entry.sellerAmount)}</strong> · {entry.status}</p>
       </article>)}</div> : <p>No completed sales yet.</p>}
       <h3 style={{ marginTop: 20 }}>Payout history</h3>
