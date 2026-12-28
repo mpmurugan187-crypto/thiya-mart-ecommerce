@@ -20,7 +20,8 @@ function SellerDashboardPage() {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
-  const [editing, setEditing] = useState<string | null>(null)\n  const [updatingOrder, setUpdatingOrder] = useState('')
+  const [editing, setEditing] = useState<string | null>(null)
+  const [updatingOrder, setUpdatingOrder] = useState('')
 
   async function updateOrder(orderId: string, status: string) {
     setUpdatingOrder(orderId); setError('')
