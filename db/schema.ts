@@ -53,6 +53,7 @@ export const orders = pgTable('orders', {
   address: text().notNull(),
   city: text().notNull(),
   pincode: text().notNull(),
+  customerId: text('customer_id'),
   items: text().notNull(),
   subtotal: integer().notNull(),
   paymentMethod: text('payment_method').notNull().default('cash_on_delivery'),
