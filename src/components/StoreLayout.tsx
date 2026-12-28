@@ -68,6 +68,7 @@ export function StoreLayout({ children }: { children: ReactNode }) {
               <Link to="/seller">Seller Portal</Link>
               <Link to="/complaints">Help & Complaints</Link>
               <Link to="/complaint-status">Track complaint</Link>
+              <Link to="/order-status">Track order</Link>
             </nav>
             <Link to="/" hash="how-to-order" className="nav-whatsapp"><MessageCircle size={16} /> WhatsApp Ordering</Link>
           </div>
@@ -84,6 +85,7 @@ export function StoreLayout({ children }: { children: ReactNode }) {
             <Link to="/seller">Seller portal <ChevronRight size={15} /></Link>
             <Link to="/complaints">Help & complaints <ChevronRight size={15} /></Link>
             <Link to="/complaint-status">Track complaint <ChevronRight size={15} /></Link>
+            <Link to="/order-status">Track order <ChevronRight size={15} /></Link>
             <Link to="/admin">Store admin <ChevronRight size={15} /></Link>
           </nav>
         </div>
