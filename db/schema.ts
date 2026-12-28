@@ -29,3 +29,17 @@ export const sellerApplications = pgTable('seller_applications', {
   status: text().notNull().default('pending'),
   createdAt: text('created_at').notNull(),
 })
+
+
+export const customerComplaints = pgTable('customer_complaints', {
+  id: text().primaryKey(),
+  reference: text().notNull().unique(),
+  customerName: text('customer_name').notNull(),
+  email: text().notNull(),
+  phone: text().notNull(),
+  orderReference: text('order_reference').notNull().default(''),
+  subject: text().notNull(),
+  message: text().notNull(),
+  status: text().notNull().default('open'),
+  createdAt: text('created_at').notNull(),
+})
