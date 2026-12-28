@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
-import { useState } from 'react'
+import { useState, type FormEvent } from 'react'
 import { getOrderStatus } from '@/lib/store.functions'
 
 export const Route = createFileRoute('/order-status')({
@@ -12,7 +12,7 @@ function OrderStatusPage() {
   const [result, setResult] = useState<Awaited<ReturnType<typeof getOrderStatus>> | undefined>()
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
-  async function lookup(event: React.FormEvent<HTMLFormElement>) {
+  async function lookup(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setBusy(true); setError(''); setResult(undefined)
     try {
