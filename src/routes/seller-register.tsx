@@ -14,9 +14,10 @@ function SellerRegisterPage() {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    const form = event.currentTarget
     setBusy(true)
     setError('')
-    const values = new FormData(event.currentTarget)
+    const values = new FormData(form)
     try {
       const result = await submitSellerApplication({ data: {
         fullName: String(values.get('fullName') ?? ''),
@@ -27,7 +28,7 @@ function SellerRegisterPage() {
         address: String(values.get('address') ?? ''),
       } })
       setReference(result.reference)
-      event.currentTarget.reset()
+      form.reset()
     } catch {
       setError('Application could not be submitted. Check your details and try again.')
     } finally {
