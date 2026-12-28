@@ -2,11 +2,11 @@ import { Link, createFileRoute, useRouter } from '@tanstack/react-router'
 import { login, logout } from '@netlify/identity'
 import { useState, type FormEvent } from 'react'
 import { categories, formatPrice } from '@/data/products'
-import { getSellerDashboard, removeSellerProduct, saveSellerProduct } from '@/lib/store.functions'
+import { getSellerDashboard, getSellerOrders, removeSellerProduct, saveSellerProduct } from '@/lib/store.functions'
 
 export const Route = createFileRoute('/seller')({
   head: () => ({ meta: [{ title: 'Seller dashboard | THIYA MART' }, { name: 'robots', content: 'noindex' }] }),
-  loader: () => getSellerDashboard(),
+  loader: async () => {\n    const dashboard = await getSellerDashboard()\n    const orders = dashboard.access === 'seller' ? await getSellerOrders() : []\n    return { ...dashboard, orders }\n  },
   component: SellerDashboardPage,
 })
 
@@ -103,6 +103,18 @@ function SellerDashboardPage() {
     </div>
     {error && <p className="error-text" role="alert">{error}</p>}
     {notice && <p className="success-text" role="status">{notice}</p>}
+    <section className="field-stack" aria-labelledby="seller-orders-heading" style={{ marginBottom: 28 }}>
+      <div className="page-heading"><div><h2 id="seller-orders-heading">Orders containing your products</h2><p>Only order items sold by your business are shown here.</p></div><strong>{data.orders.length} orders</strong></div>
+      {data.orders.length ? data.orders.map(order => <article className="panel" key={order.id} style={{ padding: 18 }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10 }}>
+          <h3>{order.reference}</h3><strong>{formatPrice(order.subtotal)}</strong>
+        </div>
+        <p><strong>Order status:</strong> {order.status} · <small>{new Date(order.createdAt).toLocaleString()}</small></p>
+        <ul>{order.items.map((item, index) => <li key={item.productId + '-' + index}>{item.name} ({item.unit}) × {item.quantity} · {formatPrice(item.unitPrice * item.quantity)}</li>)}</ul>
+        <p><strong>Delivery:</strong> {order.customerName} · <a href={`tel:${order.phone}`}>{order.phone}</a></p>
+        <p>{order.address}, {order.city}, Tamil Nadu {order.pincode}</p>
+      </article>) : <section className="panel"><p>No orders containing your products yet.</p></section>}
+    </section>
     <section className="panel" style={{ padding: 20, marginBottom: 24 }}>
       <h2>{editing ? 'Edit product' : 'Add a product'}</h2>
       <form className="field-stack" data-product-form onSubmit={save}>
