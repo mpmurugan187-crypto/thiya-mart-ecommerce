@@ -10,6 +10,7 @@ const CartContext = createContext<{
   ready: boolean
   change: (id: string, amount: number) => void
   remove: (id: string) => void
+  clear: () => void
 } | null>(null)
 
 export function CartProvider({ children }: { children: ReactNode }) {
@@ -57,8 +58,10 @@ export function CartProvider({ children }: { children: ReactNode }) {
     })
   }
 
+  function clear() { setQuantities({}) }
+
   const count = Object.values(quantities).reduce((sum, quantity) => sum + quantity, 0)
-  return <CartContext.Provider value={{ quantities, count, ready, change, remove }}>{children}</CartContext.Provider>
+  return <CartContext.Provider value={{ quantities, count, ready, change, remove, clear }}>{children}</CartContext.Provider>
 }
 
 export function useCart() {
