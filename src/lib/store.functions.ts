@@ -1,10 +1,10 @@
 import { createServerFn } from '@tanstack/react-start'
 import { setResponseHeader } from '@tanstack/react-start/server'
 import { getUser } from '@netlify/identity'
-import { and, asc, desc, eq } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray } from 'drizzle-orm'
 import { z } from 'zod'
 import { getDb } from '../../db/index'
-import { customerComplaints, products, sellerApplications, storeSettings } from '../../db/schema'
+import { customerComplaints, orders, products, sellerApplications, storeSettings } from '../../db/schema'
 import { categories, sampleProducts } from '@/data/products'
 
 const OWNER_ID = '6b2f6af2b7db06332dda2bbc'
@@ -288,4 +288,92 @@ export const getComplaintStatus = createServerFn({ method: 'GET' })
       createdAt: customerComplaints.createdAt,
     }).from(customerComplaints).where(eq(customerComplaints.reference, reference)).limit(1)
     return complaint ?? null
+  })
+
+
+const placeOrderInput = z.object({
+  customerName: z.string().trim().min(2).max(100),
+  phone: z.string().regex(/^[6-9]\\d{9}$/),
+  address: z.string().trim().min(5).max(240),
+  city: z.string().trim().min(2).max(60),
+  pincode: z.string().regex(/^[1-9]\\d{5}$/),
+  items: z.array(z.object({
+    productId: z.string().min(1).max(80),
+    quantity: z.number().int().min(1).max(20),
+  })).min(1).max(50),
+})
+
+export const placeCashOnDeliveryOrder = createServerFn({ method: 'POST' })
+  .validator(placeOrderInput)
+  .handler(async ({ data }) => {
+    const uniqueIds = [...new Set(data.items.map((item) => item.productId))]
+    if (uniqueIds.length !== data.items.length) throw new Error('Duplicate cart items are not allowed.')
+    const catalog = await getDb().select({
+      id: products.id,
+      name: products.name,
+      unit: products.unit,
+      price: products.price,
+      sellerId: products.sellerId,
+      sellerName: sellerApplications.businessName,
+    }).from(products)
+      .leftJoin(sellerApplications, eq(products.sellerId, sellerApplications.id))
+      .where(inArray(products.id, uniqueIds))
+    if (catalog.length !== uniqueIds.length) throw new Error('One or more products are no longer available.')
+    const byId = new Map(catalog.map((item) => [item.id, item]))
+    const snapshot = data.items.map((line) => {
+      const product = byId.get(line.productId)
+      if (!product) throw new Error('A product is no longer available.')
+      return {
+        productId: product.id,
+        name: product.name,
+        unit: product.unit,
+        unitPrice: product.price,
+        quantity: line.quantity,
+        sellerId: product.sellerId,
+        sellerName: product.sellerName ?? 'THIYA MART',
+      }
+    })
+    const subtotal = snapshot.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0)
+    if (!Number.isSafeInteger(subtotal) || subtotal < 1 || subtotal > 100000000) {
+      throw new Error('The order total is outside the permitted range.')
+    }
+    const id = crypto.randomUUID()
+    const reference = `TM-ORD-${Date.now().toString(36).toUpperCase()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`
+    await getDb().insert(orders).values({
+      id,
+      reference,
+      customerName: data.customerName,
+      phone: data.phone,
+      address: data.address,
+      city: data.city,
+      pincode: data.pincode,
+      items: JSON.stringify(snapshot),
+      subtotal,
+      paymentMethod: 'cash_on_delivery',
+      paymentStatus: 'pending',
+      status: 'placed',
+      createdAt: new Date().toISOString(),
+    })
+    return { success: true, reference, subtotal }
+  })
+
+export const getAdminOrders = createServerFn({ method: 'GET' }).handler(async () => {
+  setResponseHeader('Cache-Control', 'private, no-store')
+  await requireAdmin()
+  return getDb().select().from(orders).orderBy(desc(orders.createdAt))
+})
+
+const orderStatusInput = z.object({
+  id: z.string().uuid(),
+  status: z.enum(['placed', 'confirmed', 'processing', 'shipped', 'delivered', 'cancelled']),
+})
+
+export const updateOrderStatus = createServerFn({ method: 'POST' })
+  .validator(orderStatusInput)
+  .handler(async ({ data }) => {
+    await requireAdmin()
+    const [updated] = await getDb().update(orders).set({ status: data.status })
+      .where(eq(orders.id, data.id)).returning({ id: orders.id })
+    if (!updated) throw new Error('Order not found.')
+    return { success: true }
   })
