@@ -377,3 +377,20 @@ export const updateOrderStatus = createServerFn({ method: 'POST' })
     if (!updated) throw new Error('Order not found.')
     return { success: true }
   })
+
+
+const orderLookupInput = z.string().trim().toUpperCase()
+  .regex(/^TM-ORD-[A-Z0-9-]{8,60}$/, 'Enter a valid THIYA MART order reference.')
+
+export const getOrderStatus = createServerFn({ method: 'GET' })
+  .validator(orderLookupInput)
+  .handler(async ({ data: reference }) => {
+    setResponseHeader('Cache-Control', 'private, no-store')
+    const [order] = await getDb().select({
+      reference: orders.reference,
+      status: orders.status,
+      paymentMethod: orders.paymentMethod,
+      createdAt: orders.createdAt,
+    }).from(orders).where(eq(orders.reference, reference)).limit(1)
+    return order ?? null
+  })
