@@ -602,13 +602,16 @@ async function createCommissionEntriesForOrder(orderId: string) {
   const createdAt = new Date().toISOString()
   for (const [sellerId, grossAmount] of totals) {
     const commissionAmount = Math.round(grossAmount * 0.05)
+    // Seller-borne tax on THIYA MART's marketplace commission. Confirm rate/treatment with the marketplace tax adviser before production.
+    const commissionTaxAmount = Math.round(commissionAmount * 0.18)
     await getDb().insert(sellerCommissionEntries).values({
       id: crypto.randomUUID(),
       orderId,
       sellerId,
       grossAmount,
       commissionAmount,
-      sellerAmount: grossAmount - commissionAmount,
+      commissionTaxAmount,
+      sellerAmount: grossAmount - commissionAmount - commissionTaxAmount,
       status: 'earned',
       createdAt,
     }).onConflictDoNothing({
@@ -626,6 +629,7 @@ export const getAdminCommissions = createServerFn({ method: 'GET' }).handler(asy
     sellerName: sellerApplications.businessName,
     grossAmount: sellerCommissionEntries.grossAmount,
     commissionAmount: sellerCommissionEntries.commissionAmount,
+    commissionTaxAmount: sellerCommissionEntries.commissionTaxAmount,
     sellerAmount: sellerCommissionEntries.sellerAmount,
     status: sellerCommissionEntries.status,
     createdAt: sellerCommissionEntries.createdAt,
