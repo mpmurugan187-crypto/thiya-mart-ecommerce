@@ -107,7 +107,7 @@ export const saveWhatsAppPhone = createServerFn({ method: 'POST' })
 const sellerApplicationInput = z.object({
   fullName: z.string().trim().min(2).max(100),
   email: z.email().max(254),
-  phone: z.string().regex(/^[6-9]\\d{9}$/, 'Enter a valid 10-digit Indian mobile number.'),
+  phone: z.string().regex(/^[6-9]\d{9}$/, 'Enter a valid 10-digit Indian mobile number.'),
   businessName: z.string().trim().min(2).max(120),
   businessType: z.enum(['individual', 'proprietorship', 'partnership', 'company', 'other']),
   address: z.string().trim().min(10).max(500),
