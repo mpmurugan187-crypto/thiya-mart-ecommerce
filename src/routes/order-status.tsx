@@ -33,7 +33,10 @@ function OrderStatusPage() {
         <button className="button button-primary" type="submit" disabled={busy}>{busy ? 'Checking…' : 'Check order status'}</button>
       </form>
       {error && <p className="error-text" role="alert">{error}</p>}
-      {result && <div className="notice" role="status"><h2>{result.reference}</h2><p><strong>Status:</strong> {result.status.replace('_', ' ')}</p><p><strong>Payment:</strong> {result.paymentMethod === 'cash_on_delivery' ? 'Cash on Delivery' : 'Razorpay Online'} · {result.paymentStatus}</p><p><small>Placed: {new Date(result.createdAt).toLocaleString()}</small></p></div>}
+      {result && <div className="notice" role="status"><h2>{result.reference}</h2><p><strong>Status:</strong> {result.status.replace('_', ' ')}</p><p><strong>Payment:</strong> {result.paymentMethod === 'cash_on_delivery' ? 'Cash on Delivery' : 'Razorpay Online'} · {result.paymentStatus}</p>{result.shippingCarrier && <p><strong>Courier:</strong> {result.shippingCarrier}</p>}
+      {result.trackingNumber && <p><strong>Tracking number:</strong> {result.trackingNumber}</p>}
+      {result.trackingUrl && <p><a className="text-link" href={result.trackingUrl} target="_blank" rel="noreferrer">Open courier tracking</a></p>}
+      <p><small>Placed: {new Date(result.createdAt).toLocaleString()}</small></p></div>}
     </section>
   </main>
 }
