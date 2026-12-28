@@ -1,7 +1,7 @@
 import { createServerFn } from '@tanstack/react-start'
 import { setResponseHeader } from '@tanstack/react-start/server'
 import { getUser } from '@netlify/identity'
-import { asc, desc, eq } from 'drizzle-orm'
+import { and, asc, desc, eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { getDb } from '../../db/index'
 import { customerComplaints, products, sellerApplications, storeSettings } from '../../db/schema'
@@ -170,8 +170,8 @@ export const saveSellerProduct = createServerFn({ method: 'POST' })
     const { application } = await requireApprovedSeller()
     if (id) {
       const [updated] = await getDb().update(products).set(fields)
-        .where(eq(products.id, id)).returning({ id: products.id, sellerId: products.sellerId })
-      if (!updated || updated.sellerId !== application.id) throw new Error('You can only edit your own products.')
+        .where(and(eq(products.id, id), eq(products.sellerId, application.id))).returning({ id: products.id })
+      if (!updated) throw new Error('You can only edit your own products.')
     } else {
       await getDb().insert(products).values({ ...fields, id: crypto.randomUUID(), sellerId: application.id })
     }
@@ -182,11 +182,9 @@ export const removeSellerProduct = createServerFn({ method: 'POST' })
   .validator(z.string().min(1).max(80))
   .handler(async ({ data: id }) => {
     const { application } = await requireApprovedSeller()
-    const [owned] = await getDb().select({ id: products.id }).from(products)
-      .where(eq(products.id, id)).limit(1)
-    if (!owned) throw new Error('Product not found.')
     const [removed] = await getDb().delete(products)
-      .where(eq(products.id, id)).returning({ id: products.id })
+      .where(and(eq(products.id, id), eq(products.sellerId, application.id)))
+      .returning({ id: products.id })
     if (!removed) throw new Error('Product not found.')
     return { success: true }
   })
