@@ -43,3 +43,20 @@ export const customerComplaints = pgTable('customer_complaints', {
   status: text().notNull().default('open'),
   createdAt: text('created_at').notNull(),
 })
+
+
+export const orders = pgTable('orders', {
+  id: text().primaryKey(),
+  reference: text().notNull().unique(),
+  customerName: text('customer_name').notNull(),
+  phone: text().notNull(),
+  address: text().notNull(),
+  city: text().notNull(),
+  pincode: text().notNull(),
+  items: text().notNull(),
+  subtotal: integer().notNull(),
+  paymentMethod: text('payment_method').notNull().default('cash_on_delivery'),
+  paymentStatus: text('payment_status').notNull().default('pending'),
+  status: text().notNull().default('placed'),
+  createdAt: text('created_at').notNull(),
+})
