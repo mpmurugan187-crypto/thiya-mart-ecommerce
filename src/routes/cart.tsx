@@ -90,7 +90,7 @@ function CartPage() {
     <div className="container inner-page">
       <Link to="/" hash="shop" className="text-link back-link"><ArrowLeft size={17} /> Continue shopping</Link>
       <div className="page-heading"><h1>Shopping cart</h1><p>Review your basket and add your delivery details.</p></div>
-      {orderReference && <div className="notice" role="status"><h2>Order placed successfully!</h2><p>Your order reference: <strong>{orderReference}</strong></p><p>Payment: Cash on Delivery. Keep this reference to contact THIYA MART.</p></div>}
+      {orderReference && <div className="notice" role="status"><h2>Order placed successfully!</h2><p>Your order reference: <strong>{orderReference}</strong></p><p>Payment: Cash on Delivery. Keep this reference to contact THIYA MART.</p><Link to="/order-status" className="text-link">Track this order</Link></div>}
       {!ready ? <div className="empty-panel" aria-busy="true"><p>Loading your cart…</p></div> : (
         <>
           {!available && <p className="notice" role="status">The live catalog is temporarily unavailable. Please try again before ordering.</p>}
