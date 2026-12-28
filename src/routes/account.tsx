@@ -97,7 +97,7 @@ function CustomerAccountPage() {
         try { lines = JSON.parse(order.items) as typeof lines } catch { /* invalid historical snapshot */ }
         return <section className="panel" key={order.id} style={{ padding: 20 }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}><h2>{order.reference}</h2><strong>{formatPrice(order.subtotal)}</strong></div>
-          <p><strong>Status:</strong> {order.status} · <strong>Payment:</strong> Cash on Delivery ({order.paymentStatus})</p>
+          <p><strong>Status:</strong> {order.status} · <strong>Payment:</strong> {order.paymentMethod === 'cash_on_delivery' ? 'Cash on Delivery' : 'Razorpay Online'} ({order.paymentStatus})</p>
           <ul>{lines.map((line, index) => <li key={index}>{line.name} ({line.unit}) × {line.quantity} — {formatPrice(line.unitPrice * line.quantity)}</li>)}</ul>
           <p><strong>Delivery:</strong> {order.address}, {order.city}, Tamil Nadu {order.pincode}</p>
           <p><small>{new Date(order.createdAt).toLocaleString()}</small></p>
