@@ -1,5 +1,5 @@
 import { Link, createFileRoute, useRouter } from '@tanstack/react-router'
-import { useState } from 'react'
+import { useState, type FormEvent } from 'react'
 import { formatPrice } from '@/data/products'
 import { getAdmin, getAdminOrders, updateOrderShipping, updateOrderStatus } from '@/lib/store.functions'
 
@@ -22,7 +22,7 @@ function AdminOrdersPage() {
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   if (access !== 'owner' && access !== 'admin') return <main className="container inner-page"><section className="panel"><h1>Admin sign-in required</h1><Link className="button button-primary" to="/admin">Open admin sign-in</Link></section></main>
-  async function saveShipping(event: React.FormEvent<HTMLFormElement>, id: string) {
+  async function saveShipping(event: FormEvent<HTMLFormElement>, id: string) {
     event.preventDefault()
     const values = new FormData(event.currentTarget)
     setBusy(id); setError('')
