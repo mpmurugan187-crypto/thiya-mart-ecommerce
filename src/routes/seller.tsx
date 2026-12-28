@@ -105,7 +105,7 @@ function SellerDashboardPage() {
     {notice && <p className="success-text" role="status">{notice}</p>}
     <section className="panel" style={{ padding: 20, marginBottom: 24 }}>
       <h2>{editing ? 'Edit product' : 'Add a product'}</h2>
-      <form className="field-stack" onSubmit={save}>
+      <form className="field-stack" data-product-form onSubmit={save}>
         <label>Product name<input name="name" minLength={2} maxLength={100} required /></label>
         <label>Category<select name="category" defaultValue={categories[0].id}>{categories.map(category => <option key={category.id} value={category.id}>{category.name}</option>)}</select></label>
         <label>Pack size / unit<input name="unit" placeholder="e.g. 500 g, 1 piece" maxLength={36} required /></label>
