@@ -161,7 +161,7 @@ export const reviewSellerApplication = createServerFn({ method: 'POST' })
 const complaintInput = z.object({
   customerName: z.string().trim().min(2).max(100),
   email: z.email().max(254),
-  phone: z.string().regex(/^[6-9]\\d{9}$/, 'Enter a valid 10-digit Indian mobile number.'),
+  phone: z.string().regex(/^[6-9]\d{9}$/, 'Enter a valid 10-digit Indian mobile number.'),
   orderReference: z.string().trim().max(80).optional().default(''),
   subject: z.string().trim().min(3).max(120),
   message: z.string().trim().min(10).max(2000),
@@ -202,4 +202,20 @@ export const updateComplaintStatus = createServerFn({ method: 'POST' })
       .returning({ id: customerComplaints.id })
     if (!updated) throw new Error('Complaint not found.')
     return { success: true }
+  })
+
+
+const complaintLookupInput = z.string().trim().toUpperCase()
+  .regex(/^TM-CMP-[A-Z0-9-]{8,60}$/, 'Enter a valid THIYA MART complaint reference.')
+
+export const getComplaintStatus = createServerFn({ method: 'GET' })
+  .validator(complaintLookupInput)
+  .handler(async ({ data: reference }) => {
+    setResponseHeader('Cache-Control', 'private, no-store')
+    const [complaint] = await getDb().select({
+      reference: customerComplaints.reference,
+      status: customerComplaints.status,
+      createdAt: customerComplaints.createdAt,
+    }).from(customerComplaints).where(eq(customerComplaints.reference, reference)).limit(1)
+    return complaint ?? null
   })
