@@ -601,6 +601,7 @@ export const getOrderStatus = createServerFn({ method: 'GET' })
       reference: orders.reference,
       status: orders.status,
       paymentMethod: orders.paymentMethod,
+      paymentStatus: orders.paymentStatus,
       createdAt: orders.createdAt,
     }).from(orders).where(eq(orders.reference, reference)).limit(1)
     return order ?? null
