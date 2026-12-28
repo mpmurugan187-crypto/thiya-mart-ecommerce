@@ -217,7 +217,11 @@ export const updateSellerOrderStatus = createServerFn({ method: 'POST' })
 export const getSellerOrders = createServerFn({ method: 'GET' }).handler(async () => {
   setResponseHeader('Cache-Control', 'private, no-store')
   const { application } = await requireApprovedSeller()
-  const [recentOrders, statuses] = await Promise.all([\n    getDb().select().from(orders).orderBy(desc(orders.createdAt)).limit(100),\n    getDb().select().from(sellerOrderStatuses).where(eq(sellerOrderStatuses.sellerId, application.id)),\n  ])\n  const statusByOrder = new Map(statuses.map((entry) => [entry.orderId, entry.status]))
+  const [recentOrders, statuses] = await Promise.all([
+    getDb().select().from(orders).orderBy(desc(orders.createdAt)).limit(100),
+    getDb().select().from(sellerOrderStatuses).where(eq(sellerOrderStatuses.sellerId, application.id)),
+  ])
+  const statusByOrder = new Map(statuses.map((entry) => [entry.orderId, entry.status]))
   return recentOrders.flatMap((order) => {
     let allItems: Array<{
       productId: string
@@ -243,7 +247,8 @@ export const getSellerOrders = createServerFn({ method: 'GET' }).handler(async (
       address: order.address,
       city: order.city,
       pincode: order.pincode,
-      status: order.status,
+      status: statusByOrder.get(order.id) ?? 'awaiting_seller',
+      marketplaceStatus: order.status,
       createdAt: order.createdAt,
       items: sellerItems,
       subtotal: sellerItems.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0),
