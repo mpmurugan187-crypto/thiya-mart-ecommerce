@@ -54,6 +54,8 @@ export const orders = pgTable('orders', {
   city: text().notNull(),
   pincode: text().notNull(),
   customerId: text('customer_id'),
+  razorpayOrderId: text('razorpay_order_id'),
+  razorpayPaymentId: text('razorpay_payment_id'),
   items: text().notNull(),
   subtotal: integer().notNull(),
   paymentMethod: text('payment_method').notNull().default('cash_on_delivery'),
