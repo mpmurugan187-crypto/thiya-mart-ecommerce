@@ -125,6 +125,7 @@ const sellerApplicationInput = z.object({
   businessName: z.string().trim().min(2).max(120),
   businessType: z.enum(['individual', 'proprietorship', 'partnership', 'company', 'other']),
   address: z.string().trim().min(10).max(500),
+  acceptedTerms: z.boolean().refine((accepted) => accepted, 'You must accept the seller terms.'),
 })
 
 export const submitSellerApplication = createServerFn({ method: 'POST' })
@@ -141,6 +142,8 @@ export const submitSellerApplication = createServerFn({ method: 'POST' })
       businessName: data.businessName,
       businessType: data.businessType,
       address: data.address,
+      termsAcceptedAt: new Date().toISOString(),
+      termsVersion: 'seller-terms-v1-2026-12-28',
       status: 'pending',
       createdAt: new Date().toISOString(),
     })

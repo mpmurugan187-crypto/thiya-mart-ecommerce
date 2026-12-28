@@ -26,6 +26,7 @@ function SellerRegisterPage() {
         businessName: String(values.get('businessName') ?? ''),
         businessType: String(values.get('businessType') ?? 'individual') as 'individual' | 'proprietorship' | 'partnership' | 'company' | 'other',
         address: String(values.get('address') ?? ''),
+        acceptedTerms: values.get('acceptedTerms') === 'on',
       } })
       setReference(result.reference)
       form.reset()
@@ -67,6 +68,20 @@ function SellerRegisterPage() {
               </select>
             </label>
             <label>Business address<textarea name="address" minLength={10} maxLength={500} rows={4} required /></label>
+            <section className="panel" aria-labelledby="seller-terms-heading" style={{ padding: 16 }}>
+              <h2 id="seller-terms-heading">Seller terms &amp; conditions</h2>
+              <ul>
+                <li>THIYA MART deducts a 5% marketplace commission from each completed sale.</li>
+                <li>The seller is responsible for product packing, shipping and courier charges.</li>
+                <li>The seller is responsible for applicable payment-processing charges and return/refund-related costs, subject to applicable law and the marketplace's published policies. Any deduction from settlement must be shown transparently.</li>
+                <li>THIYA MART does not undertake to pay these seller-side operating costs.</li>
+                <li>Any future change to these terms will be notified to sellers before it takes effect.</li>
+              </ul>
+              <label style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
+                <input name="acceptedTerms" type="checkbox" required style={{ width: 18, minWidth: 18, marginTop: 3 }} />
+                <span>I have read and agree to the THIYA MART Seller Terms &amp; Conditions, including the 5% commission and seller-responsible costs.</span>
+              </label>
+            </section>
             {error && <p className="error-text" role="alert">{error}</p>}
             <button className="button button-primary" type="submit" disabled={busy}>{busy ? 'Submitting…' : 'Submit seller application'}</button>
             <p className="field-hint">Submitting this form does not automatically approve a seller account. THIYA MART must review the application.</p>
