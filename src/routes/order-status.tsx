@@ -33,7 +33,7 @@ function OrderStatusPage() {
         <button className="button button-primary" type="submit" disabled={busy}>{busy ? 'Checking…' : 'Check order status'}</button>
       </form>
       {error && <p className="error-text" role="alert">{error}</p>}
-      {result && <div className="notice" role="status"><h2>{result.reference}</h2><p><strong>Status:</strong> {result.status.replace('_', ' ')}</p><p><strong>Payment:</strong> {result.paymentMethod === 'cash_on_delivery' ? 'Cash on Delivery' : result.paymentMethod}</p><p><small>Placed: {new Date(result.createdAt).toLocaleString()}</small></p></div>}
+      {result && <div className="notice" role="status"><h2>{result.reference}</h2><p><strong>Status:</strong> {result.status.replace('_', ' ')}</p><p><strong>Payment:</strong> {result.paymentMethod === 'cash_on_delivery' ? 'Cash on Delivery' : 'Razorpay Online'} · {result.paymentStatus}</p><p><small>Placed: {new Date(result.createdAt).toLocaleString()}</small></p></div>}
     </section>
   </main>
 }
