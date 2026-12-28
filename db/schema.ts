@@ -1,4 +1,4 @@
-import { boolean, integer, pgTable, text } from 'drizzle-orm/pg-core'
+import { boolean, integer, pgTable, text, uniqueIndex } from 'drizzle-orm/pg-core'
 
 export const sellerApplications = pgTable('seller_applications', {
   id: text().primaryKey(),
@@ -60,3 +60,14 @@ export const orders = pgTable('orders', {
   status: text().notNull().default('placed'),
   createdAt: text('created_at').notNull(),
 })
+
+
+export const sellerOrderStatuses = pgTable('seller_order_statuses', {
+  id: text().primaryKey(),
+  orderId: text('order_id').notNull().references(() => orders.id),
+  sellerId: text('seller_id').notNull().references(() => sellerApplications.id),
+  status: text().notNull().default('confirmed'),
+  updatedAt: text('updated_at').notNull(),
+}, (table) => [
+  uniqueIndex('seller_order_statuses_order_seller_idx').on(table.orderId, table.sellerId),
+])
