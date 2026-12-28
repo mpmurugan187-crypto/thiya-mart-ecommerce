@@ -4,7 +4,7 @@ import { getUser } from '@netlify/identity'
 import { and, asc, desc, eq, inArray } from 'drizzle-orm'
 import { z } from 'zod'
 import { getDb } from '../../db/index'
-import { customerComplaints, orders, products, sellerApplications, storeSettings } from '../../db/schema'
+import { customerComplaints, orders, products, sellerApplications, sellerOrderStatuses, storeSettings } from '../../db/schema'
 import { categories, sampleProducts } from '@/data/products'
 
 const OWNER_ID = '6b2f6af2b7db06332dda2bbc'
@@ -179,10 +179,45 @@ export const getSellerDashboard = createServerFn({ method: 'GET' }).handler(asyn
   return { access: 'seller' as const, application, products: items }
 })
 
+const sellerOrderStatusInput = z.object({
+  orderId: z.string().uuid(),
+  status: z.enum(['confirmed', 'processing', 'shipped', 'delivered', 'cancelled']),
+})
+
+export const updateSellerOrderStatus = createServerFn({ method: 'POST' })
+  .validator(sellerOrderStatusInput)
+  .handler(async ({ data }) => {
+    const { application } = await requireApprovedSeller()
+    const [order] = await getDb().select({ items: orders.items }).from(orders)
+      .where(eq(orders.id, data.orderId)).limit(1)
+    if (!order) throw new Error('Order not found.')
+    let items: Array<{ sellerId?: string | null }> = []
+    try {
+      const parsed: unknown = JSON.parse(order.items)
+      if (Array.isArray(parsed)) items = parsed
+    } catch {
+      throw new Error('Order item data is invalid.')
+    }
+    if (!items.some((item) => item.sellerId === application.id)) {
+      throw new Error('You cannot update an order that does not contain your products.')
+    }
+    await getDb().insert(sellerOrderStatuses).values({
+      id: crypto.randomUUID(),
+      orderId: data.orderId,
+      sellerId: application.id,
+      status: data.status,
+      updatedAt: new Date().toISOString(),
+    }).onConflictDoUpdate({
+      target: [sellerOrderStatuses.orderId, sellerOrderStatuses.sellerId],
+      set: { status: data.status, updatedAt: new Date().toISOString() },
+    })
+    return { success: true }
+  })
+
 export const getSellerOrders = createServerFn({ method: 'GET' }).handler(async () => {
   setResponseHeader('Cache-Control', 'private, no-store')
   const { application } = await requireApprovedSeller()
-  const recentOrders = await getDb().select().from(orders).orderBy(desc(orders.createdAt)).limit(100)
+  const [recentOrders, statuses] = await Promise.all([\n    getDb().select().from(orders).orderBy(desc(orders.createdAt)).limit(100),\n    getDb().select().from(sellerOrderStatuses).where(eq(sellerOrderStatuses.sellerId, application.id)),\n  ])\n  const statusByOrder = new Map(statuses.map((entry) => [entry.orderId, entry.status]))
   return recentOrders.flatMap((order) => {
     let allItems: Array<{
       productId: string
