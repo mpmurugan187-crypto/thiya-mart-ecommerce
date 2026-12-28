@@ -9,6 +9,7 @@ export const products = pgTable('products', {
   image: text().notNull(),
   featured: boolean().notNull().default(false),
   position: integer().notNull().default(100),
+  sellerId: text('seller_id').references(() => sellerApplications.id),
 })
 
 export const storeSettings = pgTable('store_settings', {
