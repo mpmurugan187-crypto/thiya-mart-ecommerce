@@ -2,14 +2,15 @@ import { Link, createFileRoute, useRouter } from '@tanstack/react-router'
 import { login, logout } from '@netlify/identity'
 import { useState, type FormEvent } from 'react'
 import { categories, formatPrice } from '@/data/products'
-import { getSellerDashboard, getSellerOrders, removeSellerProduct, saveSellerProduct, updateSellerOrderStatus } from '@/lib/store.functions'
+import { getSellerDashboard, getSellerOrders, getSellerPayoutData, requestSellerPayout, removeSellerProduct, saveSellerProduct, updateSellerOrderStatus } from '@/lib/store.functions'
 
 export const Route = createFileRoute('/seller')({
   head: () => ({ meta: [{ title: 'Seller dashboard | THIYA MART' }, { name: 'robots', content: 'noindex' }] }),
   loader: async () => {
     const dashboard = await getSellerDashboard()
     const orders = dashboard.access === 'seller' ? await getSellerOrders() : []
-    return { ...dashboard, orders }
+    const payouts = dashboard.access === 'seller' ? await getSellerPayoutData() : null
+    return { ...dashboard, orders, payouts }
   },
   component: SellerDashboardPage,
 })
@@ -22,6 +23,17 @@ function SellerDashboardPage() {
   const [notice, setNotice] = useState('')
   const [editing, setEditing] = useState<string | null>(null)
   const [updatingOrder, setUpdatingOrder] = useState('')
+
+  async function requestPayout() {
+    setBusy(true); setError(''); setNotice('')
+    try {
+      const result = await requestSellerPayout()
+      await router.invalidate()
+      setNotice(`Payout request submitted for ${formatPrice(result.amount)}. The marketplace team will process it manually.`)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not submit your payout request.')
+    } finally { setBusy(false) }
+  }
 
   async function updateOrder(orderId: string, status: string) {
     setUpdatingOrder(orderId); setError('')
@@ -119,6 +131,19 @@ function SellerDashboardPage() {
     </div>
     {error && <p className="error-text" role="alert">{error}</p>}
     {notice && <p className="success-text" role="status">{notice}</p>}
+    {data.payouts && <section className="panel" style={{ padding: 20, marginBottom: 24 }}>
+      <h2>My earnings & payouts</h2>
+      <p><strong>Available for payout:</strong> {formatPrice(data.payouts.availableAmount)}</p>
+      <p className="field-hint">Your available balance includes completed, paid orders after the 5% THIYA MART commission. Payouts are processed manually by the marketplace team.</p>
+      <button className="button button-primary" type="button" disabled={busy || data.payouts.availableAmount <= 0} onClick={() => void requestPayout()}>{busy ? 'Please wait…' : 'Request payout'}</button>
+      <h3 style={{ marginTop: 20 }}>Payout history</h3>
+      {data.payouts.payouts.length ? <div className="field-stack">{data.payouts.payouts.map(payout => <article className="panel" key={payout.id} style={{ padding: 14 }}>
+        <strong>{formatPrice(payout.amount)}</strong><p>Status: {payout.status}</p>
+        <p><small>Requested: {new Date(payout.requestedAt).toLocaleString()}</small></p>
+        {payout.paymentReference && <p>Payment reference: {payout.paymentReference}</p>}
+        {payout.paidAt && <p><small>Paid: {new Date(payout.paidAt).toLocaleString()}</small></p>}
+      </article>)}</div> : <p>No payout requests yet.</p>}
+    </section>}
     <section className="field-stack" aria-labelledby="seller-orders-heading" style={{ marginBottom: 28 }}>
       <div className="page-heading"><div><h2 id="seller-orders-heading">Orders containing your products</h2><p>Only order items sold by your business are shown here.</p></div><strong>{data.orders.length} orders</strong></div>
       {data.orders.length ? data.orders.map(order => <article className="panel" key={order.id} style={{ padding: 18 }}>

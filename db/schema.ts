@@ -89,7 +89,19 @@ export const sellerCommissionEntries = pgTable('seller_commission_entries', {
   commissionAmount: integer('commission_amount').notNull(),
   sellerAmount: integer('seller_amount').notNull(),
   status: text().notNull().default('earned'),
+  payoutId: text('payout_id'),
   createdAt: text('created_at').notNull(),
 }, (table) => [
   uniqueIndex('seller_commission_entries_order_seller_idx').on(table.orderId, table.sellerId),
 ])
+
+
+export const sellerPayouts = pgTable('seller_payouts', {
+  id: text().primaryKey(),
+  sellerId: text('seller_id').notNull().references(() => sellerApplications.id),
+  amount: integer().notNull(),
+  status: text().notNull().default('requested'),
+  paymentReference: text('payment_reference'),
+  requestedAt: text('requested_at').notNull(),
+  paidAt: text('paid_at'),
+})

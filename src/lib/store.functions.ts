@@ -5,7 +5,7 @@ import { getUser } from '@netlify/identity'
 import { and, asc, desc, eq, inArray } from 'drizzle-orm'
 import { z } from 'zod'
 import { getDb } from '../../db/index'
-import { customerComplaints, orders, products, sellerApplications, sellerCommissionEntries, sellerOrderStatuses, storeSettings } from '../../db/schema'
+import { customerComplaints, orders, products, sellerApplications, sellerCommissionEntries, sellerOrderStatuses, sellerPayouts, storeSettings } from '../../db/schema'
 import { categories, sampleProducts } from '@/data/products'
 
 const OWNER_ID = '6b2f6af2b7db06332dda2bbc'
@@ -634,6 +634,97 @@ export const getAdminCommissions = createServerFn({ method: 'GET' }).handler(asy
     .innerJoin(sellerApplications, eq(sellerCommissionEntries.sellerId, sellerApplications.id))
     .orderBy(desc(sellerCommissionEntries.createdAt))
 })
+
+
+
+export const getSellerPayoutData = createServerFn({ method: 'GET' }).handler(async () => {
+  setResponseHeader('Cache-Control', 'private, no-store')
+  const { application } = await requireApprovedSeller()
+  const [entries, payouts] = await Promise.all([
+    getDb().select({
+      id: sellerCommissionEntries.id,
+      orderId: sellerCommissionEntries.orderId,
+      grossAmount: sellerCommissionEntries.grossAmount,
+      commissionAmount: sellerCommissionEntries.commissionAmount,
+      sellerAmount: sellerCommissionEntries.sellerAmount,
+      status: sellerCommissionEntries.status,
+      createdAt: sellerCommissionEntries.createdAt,
+    }).from(sellerCommissionEntries).where(eq(sellerCommissionEntries.sellerId, application.id))
+      .orderBy(desc(sellerCommissionEntries.createdAt)),
+    getDb().select().from(sellerPayouts).where(eq(sellerPayouts.sellerId, application.id))
+      .orderBy(desc(sellerPayouts.requestedAt)),
+  ])
+  return {
+    availableAmount: entries.filter((entry) => entry.status === 'earned').reduce((sum, entry) => sum + entry.sellerAmount, 0),
+    entries,
+    payouts,
+  }
+})
+
+export const requestSellerPayout = createServerFn({ method: 'POST' }).handler(async () => {
+  const { application } = await requireApprovedSeller()
+  return getDb().transaction(async (tx) => {
+    const payoutId = crypto.randomUUID()
+    const requestedAt = new Date().toISOString()
+    const claimedEntries = await tx.update(sellerCommissionEntries)
+      .set({ status: 'requested', payoutId })
+      .where(and(eq(sellerCommissionEntries.sellerId, application.id), eq(sellerCommissionEntries.status, 'earned')))
+      .returning({ sellerAmount: sellerCommissionEntries.sellerAmount })
+    const amount = claimedEntries.reduce((sum, entry) => sum + entry.sellerAmount, 0)
+    if (amount <= 0) throw new Error('There is no available balance to request.')
+    await tx.insert(sellerPayouts).values({
+      id: payoutId,
+      sellerId: application.id,
+      amount,
+      status: 'requested',
+      paymentReference: null,
+      requestedAt,
+      paidAt: null,
+    })
+    return { success: true, amount }
+  })
+})
+
+export const getAdminPayouts = createServerFn({ method: 'GET' }).handler(async () => {
+  setResponseHeader('Cache-Control', 'private, no-store')
+  await requireAdmin()
+  return getDb().select({
+    id: sellerPayouts.id,
+    sellerId: sellerPayouts.sellerId,
+    sellerName: sellerApplications.businessName,
+    sellerEmail: sellerApplications.email,
+    sellerPhone: sellerApplications.phone,
+    amount: sellerPayouts.amount,
+    status: sellerPayouts.status,
+    paymentReference: sellerPayouts.paymentReference,
+    requestedAt: sellerPayouts.requestedAt,
+    paidAt: sellerPayouts.paidAt,
+  }).from(sellerPayouts)
+    .innerJoin(sellerApplications, eq(sellerPayouts.sellerId, sellerApplications.id))
+    .orderBy(desc(sellerPayouts.requestedAt))
+})
+
+const payoutPaidInput = z.object({
+  id: z.string().uuid(),
+  paymentReference: z.string().trim().min(3).max(100),
+})
+
+export const markSellerPayoutPaid = createServerFn({ method: 'POST' })
+  .validator(payoutPaidInput)
+  .handler(async ({ data }) => {
+    await requireAdmin()
+    return getDb().transaction(async (tx) => {
+      const [updated] = await tx.update(sellerPayouts)
+        .set({ status: 'paid', paymentReference: data.paymentReference, paidAt: new Date().toISOString() })
+        .where(and(eq(sellerPayouts.id, data.id), eq(sellerPayouts.status, 'requested')))
+        .returning({ id: sellerPayouts.id })
+      if (!updated) throw new Error('This payout is no longer awaiting payment.')
+      await tx.update(sellerCommissionEntries)
+        .set({ status: 'paid' })
+        .where(eq(sellerCommissionEntries.payoutId, data.id))
+      return { success: true }
+    })
+  })
 
 export const markCashOnDeliveryCollected = createServerFn({ method: 'POST' })
   .validator(z.string().uuid())
