@@ -154,9 +154,11 @@ export const getSellerDashboard = createServerFn({ method: 'GET' }).handler(asyn
   const email = user.email?.trim().toLowerCase()
   if (!email) return { access: 'pending' as const, application: null, products: [] }
   const [application] = await getDb().select().from(sellerApplications)
-    .where(eq(sellerApplications.email, email)).limit(1)
-  if (!application || application.status !== 'approved') {
-    return { access: 'pending' as const, application: application ?? null, products: [] }
+    .where(and(eq(sellerApplications.email, email), eq(sellerApplications.status, 'approved'))).limit(1)
+  if (!application) {
+    const [pendingApplication] = await getDb().select().from(sellerApplications)
+      .where(eq(sellerApplications.email, email)).limit(1)
+    return { access: 'pending' as const, application: pendingApplication ?? null, products: [] }
   }
   const items = await getDb().select().from(products)
     .where(eq(products.sellerId, application.id))
