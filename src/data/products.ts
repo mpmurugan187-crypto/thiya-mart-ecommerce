@@ -17,6 +17,7 @@ export type Product = {
   price: number
   image: string
   featured: boolean
+  sellerName?: string | null
 }
 
 const sample = (

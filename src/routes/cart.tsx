@@ -6,7 +6,39 @@ import { Quantity } from '@/components/ProductCard'
 import { StoreImage } from '@/components/StoreImage'
 import { useCart } from '@/lib/cart'
 import { indianMobile } from '@/lib/phone'
-import { getStore } from '@/lib/store.functions'
+import { createRazorpayOrder, getStore, placeCashOnDeliveryOrder, verifyRazorpayPayment } from '@/lib/store.functions'
+
+
+type RazorpayResult = { razorpay_payment_id: string; razorpay_order_id: string; razorpay_signature: string }
+type RazorpayOptions = {
+  key: string; amount: number; currency: string; name: string; description: string;
+  order_id: string; prefill: { name: string; contact: string };
+  theme: { color: string }; handler: (response: RazorpayResult) => void | Promise<void>;
+  modal: { ondismiss: () => void }
+}
+type RazorpayInstance = { open: () => void }
+type RazorpayWindow = Window & { Razorpay?: new (options: RazorpayOptions) => RazorpayInstance }
+
+async function loadRazorpayCheckout() {
+  if ((window as RazorpayWindow).Razorpay) return
+  await new Promise<void>((resolve, reject) => {
+    const existing = document.getElementById('razorpay-checkout-script') as HTMLScriptElement | null
+    if (existing) {
+      existing.addEventListener('load', () => resolve(), { once: true })
+      existing.addEventListener('error', () => reject(new Error('Razorpay checkout could not load.')), { once: true })
+      if ((window as RazorpayWindow).Razorpay) resolve()
+      return
+    }
+    const script = document.createElement('script')
+    script.id = 'razorpay-checkout-script'
+    script.src = 'https://checkout.razorpay.com/v1/checkout.js'
+    script.async = true
+    script.onload = () => resolve()
+    script.onerror = () => reject(new Error('Razorpay checkout could not load.'))
+    document.body.appendChild(script)
+  })
+  if (!(window as RazorpayWindow).Razorpay) throw new Error('Razorpay checkout is unavailable.')
+}
 
 export const Route = createFileRoute('/cart')({
   head: () => ({ meta: [{ title: 'Shopping Cart | THIYA MART' }] }),
@@ -16,8 +48,10 @@ export const Route = createFileRoute('/cart')({
 
 function CartPage() {
   const { products, whatsappPhone, available } = Route.useLoaderData()
-  const { ready, quantities, remove } = useCart()
+  const { ready, quantities, remove, clear } = useCart()
   const [error, setError] = useState('')
+  const [orderReference, setOrderReference] = useState('')
+  const [placing, setPlacing] = useState(false)
   const lines = products.filter((product) => quantities[product.id]).map((product) => ({
     product,
     quantity: quantities[product.id],
@@ -26,6 +60,86 @@ function CartPage() {
   const missing = available ? Object.keys(quantities).filter((id) => !products.some((product) => product.id === id)) : []
   const total = lines.reduce((sum, line) => sum + line.amount, 0)
   const count = lines.reduce((sum, line) => sum + line.quantity, 0)
+
+  async function payOnline() {
+    const form = document.getElementById('delivery-form') as HTMLFormElement | null
+    if (!form || !form.reportValidity() || !lines.length || missing.length) return
+    const data = new FormData(form)
+    const mobile = indianMobile(String(data.get('mobile') ?? ''))
+    if (!mobile) return setError('Enter a valid 10-digit Indian mobile number.')
+    setError('')
+    setPlacing(true)
+    try {
+      await loadRazorpayCheckout()
+      const paymentOrder = await createRazorpayOrder({ data: {
+        customerName: String(data.get('name') ?? '').trim(),
+        phone: mobile,
+        address: String(data.get('address') ?? '').trim(),
+        city: String(data.get('city') ?? '').trim(),
+        pincode: String(data.get('pincode') ?? '').trim(),
+        items: lines.map(({ product, quantity }) => ({ productId: product.id, quantity })),
+      } })
+      const Razorpay = (window as RazorpayWindow).Razorpay
+      if (!Razorpay) throw new Error('Razorpay checkout is unavailable.')
+      const checkout = new Razorpay({
+        key: paymentOrder.keyId,
+        amount: paymentOrder.amount,
+        currency: paymentOrder.currency,
+        name: 'THIYA MART',
+        description: 'Marketplace order payment',
+        order_id: paymentOrder.razorpayOrderId,
+        prefill: { name: paymentOrder.customerName, contact: `+91${paymentOrder.phone}` },
+        theme: { color: '#236b50' },
+        handler: async (response) => {
+          try {
+            await verifyRazorpayPayment({ data: {
+              reference: paymentOrder.reference,
+              razorpayOrderId: response.razorpay_order_id,
+              razorpayPaymentId: response.razorpay_payment_id,
+              razorpaySignature: response.razorpay_signature,
+            } })
+            setOrderReference(paymentOrder.reference)
+            clear()
+          } catch {
+            setError('Payment was returned but could not be confirmed. Do not pay again yet. Contact THIYA MART with reference ' + paymentOrder.reference + '.')
+          } finally {
+            setPlacing(false)
+          }
+        },
+        modal: { ondismiss: () => setPlacing(false) },
+      })
+      checkout.open()
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Online payment could not be started. Please choose Cash on Delivery.')
+      setPlacing(false)
+    }
+  }
+
+  async function placeCodOrder() {
+    const form = document.getElementById('delivery-form') as HTMLFormElement | null
+    if (!form || !form.reportValidity() || !lines.length || missing.length) return
+    const data = new FormData(form)
+    const mobile = indianMobile(String(data.get('mobile') ?? ''))
+    if (!mobile) return setError('Enter a valid 10-digit Indian mobile number.')
+    setError('')
+    setPlacing(true)
+    try {
+      const result = await placeCashOnDeliveryOrder({ data: {
+        customerName: String(data.get('name') ?? '').trim(),
+        phone: mobile,
+        address: String(data.get('address') ?? '').trim(),
+        city: String(data.get('city') ?? '').trim(),
+        pincode: String(data.get('pincode') ?? '').trim(),
+        items: lines.map(({ product, quantity }) => ({ productId: product.id, quantity })),
+      } })
+      setOrderReference(result.reference)
+      clear()
+    } catch {
+      setError('Order could not be placed. Please check your details and try again.')
+    } finally {
+      setPlacing(false)
+    }
+  }
 
   function order(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -62,6 +176,7 @@ function CartPage() {
     <div className="container inner-page">
       <Link to="/" hash="shop" className="text-link back-link"><ArrowLeft size={17} /> Continue shopping</Link>
       <div className="page-heading"><h1>Shopping cart</h1><p>Review your basket and add your delivery details.</p></div>
+      {orderReference && <div className="notice" role="status"><h2>Order placed successfully!</h2><p>Your order reference: <strong>{orderReference}</strong></p><p>Payment: Cash on Delivery. Keep this reference to contact THIYA MART.</p><Link to="/order-status" className="text-link">Track this order</Link></div>}
       {!ready ? <div className="empty-panel" aria-busy="true"><p>Loading your cart…</p></div> : (
         <>
           {!available && <p className="notice" role="status">The live catalog is temporarily unavailable. Please try again before ordering.</p>}
@@ -93,7 +208,7 @@ function CartPage() {
               </section>
               <section className="panel delivery-panel" aria-labelledby="delivery-heading">
                 <div className="panel-heading"><MapPin size={21} /><h2 id="delivery-heading">Delivery details</h2></div>
-                <form className="field-stack" onSubmit={order} onChange={() => error && setError('')}>
+                <form id="delivery-form" className="field-stack" onSubmit={order} onChange={() => error && setError('')}>
                   <label>Full name<input name="name" placeholder="Enter your name" autoComplete="name" minLength={2} maxLength={80} required /></label>
                   <label>Mobile number<span className="phone-field"><span>+91</span><input name="mobile" type="tel" inputMode="tel" autoComplete="tel-national" placeholder="10-digit mobile number" maxLength={18} required /></span></label>
                   <label>Delivery address<textarea name="address" autoComplete="street-address" placeholder="House number, street and locality" minLength={5} maxLength={240} rows={3} required /></label>
@@ -103,8 +218,9 @@ function CartPage() {
                   </div>
                   {error && <p className="error-text" role="alert">{error}</p>}
                   {available && !whatsappPhone && <p className="notice">WhatsApp ordering opens once THIYA MART sets its store number.</p>}
-                  <button type="submit" className="button button-primary order-button" disabled={!available || !whatsappPhone || missing.length > 0}><MessageCircle size={20} /> Order on WhatsApp</button>
-                  <p className="field-hint">Review and send your order in WhatsApp to share your delivery details with the store.</p>
+                  <button type="button" className="button button-primary order-button" onClick={() => void payOnline()} disabled={placing || !available || missing.length > 0}>{placing ? 'Opening secure payment…' : 'Pay Online with Razorpay'}</button>\n                  <button type="button" className="button button-secondary order-button" onClick={() => void placeCodOrder()} disabled={placing || !available || missing.length > 0}>{placing ? 'Placing order…' : 'Place Cash on Delivery Order'}</button>
+                  {whatsappPhone && <button type="submit" className="button button-secondary order-button" disabled={!available || missing.length > 0}><MessageCircle size={20} /> Order on WhatsApp</button>}
+                  <p className="field-hint">Online payments are confirmed by the server before the order is marked paid. Cash on Delivery remains available.</p>
                 </form>
               </section>
             </div>

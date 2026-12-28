@@ -203,6 +203,7 @@ function AdminDashboard({ store, canSignOut, onSignOut, error: signOutError }: {
   return (
     <>
       <div className="page-heading admin-heading">
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}><Link to="/admin/sellers" className="button button-secondary">Seller applications</Link><Link to="/admin/orders" className="button button-secondary">Marketplace orders</Link><Link to="/admin/complaints" className="button button-secondary">Customer complaints</Link></div>
         <div><h1>Store admin</h1><p>Manage your products, prices and WhatsApp ordering.</p></div>
         {canSignOut && <button type="button" className="button button-secondary" onClick={onSignOut}><LogOut size={17} /> Sign out</button>}
       </div>

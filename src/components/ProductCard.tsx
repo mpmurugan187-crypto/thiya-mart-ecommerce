@@ -27,6 +27,7 @@ export function ProductCard({ product }: { product: Product }) {
         <p className="product-category">{categoryName(product.category)}</p>
         <h3>{product.name}</h3>
         <p className="product-unit">{product.unit}</p>
+        {product.sellerName && <p className="product-unit">Sold by {product.sellerName}</p>}
         <div className="product-purchase">
           <strong>{formatPrice(product.price)}</strong>
           {quantity ? <Quantity product={product} quantity={quantity} /> : (

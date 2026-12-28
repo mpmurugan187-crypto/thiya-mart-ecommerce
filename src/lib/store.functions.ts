@@ -1,10 +1,11 @@
 import { createServerFn } from '@tanstack/react-start'
+import { createHmac, timingSafeEqual } from 'node:crypto'
 import { setResponseHeader } from '@tanstack/react-start/server'
 import { getUser } from '@netlify/identity'
-import { asc, desc, eq } from 'drizzle-orm'
+import { and, asc, desc, eq, inArray } from 'drizzle-orm'
 import { z } from 'zod'
 import { getDb } from '../../db/index'
-import { products, storeSettings } from '../../db/schema'
+import { customerComplaints, orders, products, sellerApplications, sellerOrderStatuses, storeSettings } from '../../db/schema'
 import { categories, sampleProducts } from '@/data/products'
 
 const OWNER_ID = '6b2f6af2b7db06332dda2bbc'
@@ -19,7 +20,7 @@ async function adminIdentity() {
   if (owner) return { access: 'owner' } as const
 
   const user = await getUser()
-  return { access: user?.roles.includes('admin') ? 'admin' : user ? 'denied' : 'guest' } as const
+  return { access: user?.roles?.includes('admin') ? 'admin' : user ? 'denied' : 'guest' } as const
 }
 
 async function requireAdmin() {
@@ -31,7 +32,20 @@ async function requireAdmin() {
 
 async function readStore() {
   const [items, [settings]] = await Promise.all([
-    getDb().select().from(products).orderBy(desc(products.featured), asc(products.position), asc(products.name)),
+    getDb().select({
+      id: products.id,
+      name: products.name,
+      category: products.category,
+      unit: products.unit,
+      price: products.price,
+      image: products.image,
+      featured: products.featured,
+      position: products.position,
+      sellerId: products.sellerId,
+      sellerName: sellerApplications.businessName,
+    }).from(products)
+      .leftJoin(sellerApplications, eq(products.sellerId, sellerApplications.id))
+      .orderBy(desc(products.featured), asc(products.position), asc(products.name)),
     getDb().select().from(storeSettings).where(eq(storeSettings.id, STORE_ID)).limit(1),
   ])
   return { products: items, whatsappPhone: settings?.whatsappPhone ?? '', available: true }
@@ -101,4 +115,521 @@ export const saveWhatsAppPhone = createServerFn({ method: 'POST' })
     await getDb().insert(storeSettings).values({ id: STORE_ID, whatsappPhone })
       .onConflictDoUpdate({ target: storeSettings.id, set: { whatsappPhone } })
     return { success: true }
+  })
+
+
+const sellerApplicationInput = z.object({
+  fullName: z.string().trim().min(2).max(100),
+  email: z.email().max(254),
+  phone: z.string().regex(/^[6-9]\d{9}$/, 'Enter a valid 10-digit Indian mobile number.'),
+  businessName: z.string().trim().min(2).max(120),
+  businessType: z.enum(['individual', 'proprietorship', 'partnership', 'company', 'other']),
+  address: z.string().trim().min(10).max(500),
+})
+
+export const submitSellerApplication = createServerFn({ method: 'POST' })
+  .validator(sellerApplicationInput)
+  .handler(async ({ data }) => {
+    const id = crypto.randomUUID()
+    const reference = `TM-SLR-${Date.now().toString(36).toUpperCase()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`
+    await getDb().insert(sellerApplications).values({
+      id,
+      reference,
+      fullName: data.fullName,
+      email: data.email.toLowerCase(),
+      phone: data.phone,
+      businessName: data.businessName,
+      businessType: data.businessType,
+      address: data.address,
+      status: 'pending',
+      createdAt: new Date().toISOString(),
+    })
+    return { success: true, reference }
+  })
+
+
+
+async function requireApprovedSeller() {
+  const user = await getUser()
+  const email = user?.email?.trim().toLowerCase()
+  if (!user || !email) throw new Error('Sign in with your approved seller account.')
+  const [application] = await getDb().select().from(sellerApplications)
+    .where(and(eq(sellerApplications.email, email), eq(sellerApplications.status, 'approved'))).limit(1)
+  if (!application || application.status !== 'approved') {
+    throw new Error('An approved THIYA MART seller application is required.')
+  }
+  return { user, application }
+}
+
+export const getSellerDashboard = createServerFn({ method: 'GET' }).handler(async () => {
+  setResponseHeader('Cache-Control', 'private, no-store')
+  const user = await getUser()
+  if (!user) return { access: 'guest' as const, application: null, products: [] }
+  const email = user.email?.trim().toLowerCase()
+  if (!email) return { access: 'pending' as const, application: null, products: [] }
+  const [application] = await getDb().select().from(sellerApplications)
+    .where(and(eq(sellerApplications.email, email), eq(sellerApplications.status, 'approved'))).limit(1)
+  if (!application) {
+    const [pendingApplication] = await getDb().select().from(sellerApplications)
+      .where(eq(sellerApplications.email, email)).limit(1)
+    return { access: 'pending' as const, application: pendingApplication ?? null, products: [] }
+  }
+  const items = await getDb().select().from(products)
+    .where(eq(products.sellerId, application.id))
+    .orderBy(desc(products.featured), asc(products.position), asc(products.name))
+  return { access: 'seller' as const, application, products: items }
+})
+
+const sellerOrderStatusInput = z.object({
+  orderId: z.string().uuid(),
+  status: z.enum(['confirmed', 'processing', 'shipped', 'delivered', 'cancelled']),
+})
+
+export const updateSellerOrderStatus = createServerFn({ method: 'POST' })
+  .validator(sellerOrderStatusInput)
+  .handler(async ({ data }) => {
+    const { application } = await requireApprovedSeller()
+    const [order] = await getDb().select({ items: orders.items }).from(orders)
+      .where(eq(orders.id, data.orderId)).limit(1)
+    if (!order) throw new Error('Order not found.')
+    let items: Array<{ sellerId?: string | null }> = []
+    try {
+      const parsed: unknown = JSON.parse(order.items)
+      if (Array.isArray(parsed)) items = parsed
+    } catch {
+      throw new Error('Order item data is invalid.')
+    }
+    if (!items.some((item) => item.sellerId === application.id)) {
+      throw new Error('You cannot update an order that does not contain your products.')
+    }
+    await getDb().insert(sellerOrderStatuses).values({
+      id: crypto.randomUUID(),
+      orderId: data.orderId,
+      sellerId: application.id,
+      status: data.status,
+      updatedAt: new Date().toISOString(),
+    }).onConflictDoUpdate({
+      target: [sellerOrderStatuses.orderId, sellerOrderStatuses.sellerId],
+      set: { status: data.status, updatedAt: new Date().toISOString() },
+    })
+    return { success: true }
+  })
+
+export const getSellerOrders = createServerFn({ method: 'GET' }).handler(async () => {
+  setResponseHeader('Cache-Control', 'private, no-store')
+  const { application } = await requireApprovedSeller()
+  const [recentOrders, statuses] = await Promise.all([
+    getDb().select().from(orders).orderBy(desc(orders.createdAt)).limit(100),
+    getDb().select().from(sellerOrderStatuses).where(eq(sellerOrderStatuses.sellerId, application.id)),
+  ])
+  const statusByOrder = new Map(statuses.map((entry) => [entry.orderId, entry.status]))
+  return recentOrders.flatMap((order) => {
+    let allItems: Array<{
+      productId: string
+      name: string
+      unit: string
+      unitPrice: number
+      quantity: number
+      sellerId: string | null
+    }> = []
+    try {
+      const parsed: unknown = JSON.parse(order.items)
+      if (Array.isArray(parsed)) allItems = parsed
+    } catch {
+      return []
+    }
+    const sellerItems = allItems.filter((item) => item.sellerId === application.id)
+    if (!sellerItems.length) return []
+    return [{
+      id: order.id,
+      reference: order.reference,
+      customerName: order.customerName,
+      phone: order.phone,
+      address: order.address,
+      city: order.city,
+      pincode: order.pincode,
+      status: statusByOrder.get(order.id) ?? 'awaiting_seller',
+      marketplaceStatus: order.status,
+      createdAt: order.createdAt,
+      items: sellerItems,
+      subtotal: sellerItems.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0),
+    }]
+  })
+})
+
+export const saveSellerProduct = createServerFn({ method: 'POST' })
+  .validator(productInput)
+  .handler(async ({ data: { id, ...fields } }) => {
+    const { application } = await requireApprovedSeller()
+    if (id) {
+      const [updated] = await getDb().update(products).set(fields)
+        .where(and(eq(products.id, id), eq(products.sellerId, application.id))).returning({ id: products.id })
+      if (!updated) throw new Error('You can only edit your own products.')
+    } else {
+      await getDb().insert(products).values({ ...fields, id: crypto.randomUUID(), sellerId: application.id })
+    }
+    return { success: true }
+  })
+
+export const removeSellerProduct = createServerFn({ method: 'POST' })
+  .validator(z.string().min(1).max(80))
+  .handler(async ({ data: id }) => {
+    const { application } = await requireApprovedSeller()
+    const [removed] = await getDb().delete(products)
+      .where(and(eq(products.id, id), eq(products.sellerId, application.id)))
+      .returning({ id: products.id })
+    if (!removed) throw new Error('Product not found.')
+    return { success: true }
+  })
+
+export const getSellerApplications = createServerFn({ method: 'GET' }).handler(async () => {
+  setResponseHeader('Cache-Control', 'private, no-store')
+  await requireAdmin()
+  return getDb().select().from(sellerApplications).orderBy(desc(sellerApplications.createdAt))
+})
+
+const sellerReviewInput = z.object({
+  id: z.string().uuid(),
+  status: z.enum(['approved', 'rejected']),
+})
+
+export const reviewSellerApplication = createServerFn({ method: 'POST' })
+  .validator(sellerReviewInput)
+  .handler(async ({ data }) => {
+    await requireAdmin()
+    const [updated] = await getDb().update(sellerApplications)
+      .set({ status: data.status })
+      .where(eq(sellerApplications.id, data.id))
+      .returning({ id: sellerApplications.id })
+    if (!updated) throw new Error('Seller application not found.')
+    return { success: true }
+  })
+
+
+const complaintInput = z.object({
+  customerName: z.string().trim().min(2).max(100),
+  email: z.email().max(254),
+  phone: z.string().regex(/^[6-9]\d{9}$/, 'Enter a valid 10-digit Indian mobile number.'),
+  orderReference: z.string().trim().max(80).optional().default(''),
+  subject: z.string().trim().min(3).max(120),
+  message: z.string().trim().min(10).max(2000),
+})
+
+export const submitCustomerComplaint = createServerFn({ method: 'POST' })
+  .validator(complaintInput)
+  .handler(async ({ data }) => {
+    const id = crypto.randomUUID()
+    const reference = `TM-CMP-${Date.now().toString(36).toUpperCase()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`
+    await getDb().insert(customerComplaints).values({
+      id, reference, customerName: data.customerName,
+      email: data.email.toLowerCase(), phone: data.phone,
+      orderReference: data.orderReference ?? '', subject: data.subject,
+      message: data.message, status: 'open', createdAt: new Date().toISOString(),
+    })
+    return { success: true, reference }
+  })
+
+export const getCustomerComplaints = createServerFn({ method: 'GET' }).handler(async () => {
+  setResponseHeader('Cache-Control', 'private, no-store')
+  await requireAdmin()
+  return getDb().select().from(customerComplaints).orderBy(desc(customerComplaints.createdAt))
+})
+
+const complaintStatusInput = z.object({
+  id: z.string().uuid(),
+  status: z.enum(['open', 'in_progress', 'resolved', 'closed']),
+})
+
+export const updateComplaintStatus = createServerFn({ method: 'POST' })
+  .validator(complaintStatusInput)
+  .handler(async ({ data }) => {
+    await requireAdmin()
+    const [updated] = await getDb().update(customerComplaints)
+      .set({ status: data.status })
+      .where(eq(customerComplaints.id, data.id))
+      .returning({ id: customerComplaints.id })
+    if (!updated) throw new Error('Complaint not found.')
+    return { success: true }
+  })
+
+
+const complaintLookupInput = z.string().trim().toUpperCase()
+  .regex(/^TM-CMP-[A-Z0-9-]{8,60}$/, 'Enter a valid THIYA MART complaint reference.')
+
+export const getComplaintStatus = createServerFn({ method: 'GET' })
+  .validator(complaintLookupInput)
+  .handler(async ({ data: reference }) => {
+    setResponseHeader('Cache-Control', 'private, no-store')
+    const [complaint] = await getDb().select({
+      reference: customerComplaints.reference,
+      status: customerComplaints.status,
+      createdAt: customerComplaints.createdAt,
+    }).from(customerComplaints).where(eq(customerComplaints.reference, reference)).limit(1)
+    return complaint ?? null
+  })
+
+
+const placeOrderInput = z.object({
+  customerName: z.string().trim().min(2).max(100),
+  phone: z.string().regex(/^[6-9]\d{9}$/),
+  address: z.string().trim().min(5).max(240),
+  city: z.string().trim().min(2).max(60),
+  pincode: z.string().regex(/^[1-9]\d{5}$/),
+  items: z.array(z.object({
+    productId: z.string().min(1).max(80),
+    quantity: z.number().int().min(1).max(20),
+  })).min(1).max(50),
+})
+
+export const placeCashOnDeliveryOrder = createServerFn({ method: 'POST' })
+  .validator(placeOrderInput)
+  .handler(async ({ data }) => {
+    const uniqueIds = [...new Set(data.items.map((item) => item.productId))]
+    if (uniqueIds.length !== data.items.length) throw new Error('Duplicate cart items are not allowed.')
+    const catalog = await getDb().select({
+      id: products.id,
+      name: products.name,
+      unit: products.unit,
+      price: products.price,
+      sellerId: products.sellerId,
+      sellerName: sellerApplications.businessName,
+    }).from(products)
+      .leftJoin(sellerApplications, eq(products.sellerId, sellerApplications.id))
+      .where(inArray(products.id, uniqueIds))
+    if (catalog.length !== uniqueIds.length) throw new Error('One or more products are no longer available.')
+    const byId = new Map(catalog.map((item) => [item.id, item]))
+    const snapshot = data.items.map((line) => {
+      const product = byId.get(line.productId)
+      if (!product) throw new Error('A product is no longer available.')
+      return {
+        productId: product.id,
+        name: product.name,
+        unit: product.unit,
+        unitPrice: product.price,
+        quantity: line.quantity,
+        sellerId: product.sellerId,
+        sellerName: product.sellerName ?? 'THIYA MART',
+      }
+    })
+    const subtotal = snapshot.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0)
+    if (!Number.isSafeInteger(subtotal) || subtotal < 1 || subtotal > 100000000) {
+      throw new Error('The order total is outside the permitted range.')
+    }
+    const id = crypto.randomUUID()
+    const reference = `TM-ORD-${Date.now().toString(36).toUpperCase()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`
+    await getDb().insert(orders).values({
+      id,
+      reference,
+      customerName: data.customerName,
+      phone: data.phone,
+      address: data.address,
+      city: data.city,
+      pincode: data.pincode,
+      customerId: (await getUser())?.id ?? null,
+      items: JSON.stringify(snapshot),
+      subtotal,
+      paymentMethod: 'cash_on_delivery',
+      paymentStatus: 'pending',
+      status: 'placed',
+      createdAt: new Date().toISOString(),
+    })
+    return { success: true, reference, subtotal }
+  })
+
+
+
+const razorpayPaymentInput = placeOrderInput
+
+export const createRazorpayOrder = createServerFn({ method: 'POST' })
+  .validator(razorpayPaymentInput)
+  .handler(async ({ data }) => {
+    const keyId = process.env.RAZORPAY_KEY_ID
+    const keySecret = process.env.RAZORPAY_KEY_SECRET
+    if (!keyId || !keySecret) throw new Error('Online payment is not configured yet. Please use Cash on Delivery.')
+
+    const uniqueIds = [...new Set(data.items.map((item) => item.productId))]
+    if (uniqueIds.length !== data.items.length) throw new Error('Duplicate cart items are not allowed.')
+    const catalog = await getDb().select({
+      id: products.id, name: products.name, unit: products.unit, price: products.price,
+      sellerId: products.sellerId, sellerName: sellerApplications.businessName,
+    }).from(products)
+      .leftJoin(sellerApplications, eq(products.sellerId, sellerApplications.id))
+      .where(inArray(products.id, uniqueIds))
+    if (catalog.length !== uniqueIds.length) throw new Error('One or more products are no longer available.')
+    const byId = new Map(catalog.map((item) => [item.id, item]))
+    const snapshot = data.items.map((line) => {
+      const product = byId.get(line.productId)
+      if (!product) throw new Error('A product is no longer available.')
+      return {
+        productId: product.id, name: product.name, unit: product.unit,
+        unitPrice: product.price, quantity: line.quantity, sellerId: product.sellerId,
+        sellerName: product.sellerName ?? 'THIYA MART',
+      }
+    })
+    const subtotal = snapshot.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0)
+    if (!Number.isSafeInteger(subtotal) || subtotal < 100 || subtotal > 100000000) {
+      throw new Error('The online payment total must be between ₹1 and ₹10,00,000.')
+    }
+    const id = crypto.randomUUID()
+    const reference = `TM-ORD-${Date.now().toString(36).toUpperCase()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`
+    const apiResponse = await fetch('https://api.razorpay.com/v1/orders', {
+      method: 'POST',
+      headers: {
+        Authorization: `Basic ${Buffer.from(`${keyId}:${keySecret}`).toString('base64')}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ amount: subtotal, currency: 'INR', receipt: reference, notes: { thiya_reference: reference } }),
+    })
+    if (!apiResponse.ok) throw new Error('Razorpay could not create the payment order. Please retry or choose Cash on Delivery.')
+    const razorpayOrder = await apiResponse.json() as { id?: string; amount?: number; currency?: string }
+    if (!razorpayOrder.id || razorpayOrder.amount !== subtotal || razorpayOrder.currency !== 'INR') {
+      throw new Error('Razorpay returned an invalid payment order.')
+    }
+    await getDb().insert(orders).values({
+      id, reference, customerName: data.customerName, phone: data.phone,
+      address: data.address, city: data.city, pincode: data.pincode,
+      customerId: (await getUser())?.id ?? null,
+      items: JSON.stringify(snapshot), subtotal,
+      paymentMethod: 'razorpay', paymentStatus: 'pending', status: 'placed',
+      razorpayOrderId: razorpayOrder.id, createdAt: new Date().toISOString(),
+    })
+    return { keyId, razorpayOrderId: razorpayOrder.id, amount: subtotal, currency: 'INR' as const, reference, customerName: data.customerName, phone: data.phone }
+  })
+
+const verifyRazorpayPaymentInput = z.object({
+  reference: z.string().min(12).max(80),
+  razorpayOrderId: z.string().min(5).max(100),
+  razorpayPaymentId: z.string().min(5).max(100),
+  razorpaySignature: z.string().regex(/^[a-f0-9]{64}$/i),
+})
+
+export const verifyRazorpayPayment = createServerFn({ method: 'POST' })
+  .validator(verifyRazorpayPaymentInput)
+  .handler(async ({ data }) => {
+    const keyId = process.env.RAZORPAY_KEY_ID
+    const keySecret = process.env.RAZORPAY_KEY_SECRET
+    if (!keyId || !keySecret) throw new Error('Online payment is not configured.')
+    const [order] = await getDb().select().from(orders)
+      .where(eq(orders.reference, data.reference)).limit(1)
+    if (!order || order.paymentMethod !== 'razorpay' || order.razorpayOrderId !== data.razorpayOrderId) {
+      throw new Error('Payment order could not be verified.')
+    }
+    if (order.paymentStatus === 'paid' && order.razorpayPaymentId === data.razorpayPaymentId) {
+      return { success: true, reference: order.reference }
+    }
+    if (order.paymentStatus !== 'pending') throw new Error('This order is not awaiting payment.')
+    const expected = createHmac('sha256', keySecret)
+      .update(`${order.razorpayOrderId}|${data.razorpayPaymentId}`)
+      .digest()
+    const received = Buffer.from(data.razorpaySignature, 'hex')
+    if (expected.length !== received.length || !timingSafeEqual(expected, received)) {
+      throw new Error('Payment signature is invalid.')
+    }
+    const paymentResponse = await fetch(`https://api.razorpay.com/v1/payments/${encodeURIComponent(data.razorpayPaymentId)}`, {
+      headers: { Authorization: `Basic ${Buffer.from(`${keyId}:${keySecret}`).toString('base64')}` },
+    })
+    if (!paymentResponse.ok) throw new Error('Could not confirm payment status with Razorpay.')
+    const payment = await paymentResponse.json() as { order_id?: string; amount?: number; currency?: string; status?: string }
+    if (payment.order_id !== order.razorpayOrderId || payment.amount !== order.subtotal || payment.currency !== 'INR' || payment.status !== 'captured') {
+      throw new Error('Razorpay has not confirmed a captured payment for this order.')
+    }
+    const [updated] = await getDb().update(orders).set({
+      paymentStatus: 'paid', status: 'confirmed', razorpayPaymentId: data.razorpayPaymentId,
+    }).where(and(eq(orders.id, order.id), eq(orders.paymentStatus, 'pending'))).returning({ id: orders.id })
+    if (!updated) {
+      const [latest] = await getDb().select({ paymentStatus: orders.paymentStatus, razorpayPaymentId: orders.razorpayPaymentId })
+        .from(orders).where(eq(orders.id, order.id)).limit(1)
+      if (latest?.paymentStatus !== 'paid' || latest.razorpayPaymentId !== data.razorpayPaymentId) {
+        throw new Error('Payment was received but the order update needs support review.')
+      }
+    }
+    return { success: true, reference: order.reference }
+  })
+
+export const getCustomerAccountOrders = createServerFn({ method: 'GET' }).handler(async () => {
+  setResponseHeader('Cache-Control', 'private, no-store')
+  const user = await getUser()
+  if (!user) return { access: 'guest' as const, email: null, orders: [] }
+  const customerOrders = await getDb().select({
+    id: orders.id,
+    reference: orders.reference,
+    customerName: orders.customerName,
+    phone: orders.phone,
+    address: orders.address,
+    city: orders.city,
+    pincode: orders.pincode,
+    items: orders.items,
+    subtotal: orders.subtotal,
+    paymentMethod: orders.paymentMethod,
+    paymentStatus: orders.paymentStatus,
+    status: orders.status,
+    createdAt: orders.createdAt,
+  }).from(orders).where(eq(orders.customerId, user.id)).orderBy(desc(orders.createdAt)).limit(100)
+  return { access: 'customer' as const, email: user.email ?? null, orders: customerOrders }
+})
+
+export const getAdminOrders = createServerFn({ method: 'GET' }).handler(async () => {
+  setResponseHeader('Cache-Control', 'private, no-store')
+  await requireAdmin()
+  return getDb().select().from(orders).orderBy(desc(orders.createdAt))
+})
+
+const orderStatusInput = z.object({
+  id: z.string().uuid(),
+  status: z.enum(['placed', 'confirmed', 'processing', 'shipped', 'delivered', 'cancelled']),
+})
+
+export const updateOrderStatus = createServerFn({ method: 'POST' })
+  .validator(orderStatusInput)
+  .handler(async ({ data }) => {
+    await requireAdmin()
+    const [updated] = await getDb().update(orders).set({ status: data.status })
+      .where(eq(orders.id, data.id)).returning({ id: orders.id })
+    if (!updated) throw new Error('Order not found.')
+    return { success: true }
+  })
+
+
+
+const orderShippingInput = z.object({
+  id: z.string().uuid(),
+  carrier: z.string().trim().max(100).optional().default(''),
+  trackingNumber: z.string().trim().max(100).optional().default(''),
+  trackingUrl: z.string().trim().max(500).optional().default('').refine((value) => {
+    if (!value) return true
+    try { return new URL(value).protocol === 'https:' } catch { return false }
+  }, 'Tracking link must use HTTPS.'),
+})
+
+export const updateOrderShipping = createServerFn({ method: 'POST' })
+  .validator(orderShippingInput)
+  .handler(async ({ data }) => {
+    await requireAdmin()
+    const [updated] = await getDb().update(orders).set({
+      shippingCarrier: data.carrier,
+      trackingNumber: data.trackingNumber,
+      trackingUrl: data.trackingUrl,
+    }).where(eq(orders.id, data.id)).returning({ id: orders.id })
+    if (!updated) throw new Error('Order not found.')
+    return { success: true }
+  })
+
+const orderLookupInput = z.string().trim().toUpperCase()
+  .regex(/^TM-ORD-[A-Z0-9-]{8,60}$/, 'Enter a valid THIYA MART order reference.')
+
+export const getOrderStatus = createServerFn({ method: 'GET' })
+  .validator(orderLookupInput)
+  .handler(async ({ data: reference }) => {
+    setResponseHeader('Cache-Control', 'private, no-store')
+    const [order] = await getDb().select({
+      reference: orders.reference,
+      status: orders.status,
+      paymentMethod: orders.paymentMethod,
+      paymentStatus: orders.paymentStatus,
+      shippingCarrier: orders.shippingCarrier,
+      trackingNumber: orders.trackingNumber,
+      trackingUrl: orders.trackingUrl,
+      createdAt: orders.createdAt,
+    }).from(orders).where(eq(orders.reference, reference)).limit(1)
+    return order ?? null
   })

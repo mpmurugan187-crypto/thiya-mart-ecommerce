@@ -64,6 +64,12 @@ export function StoreLayout({ children }: { children: ReactNode }) {
               <Link to="/" hash="categories">Categories</Link>
               <Link to="/" hash="shop">Shop All</Link>
               <Link to="/" hash="how-to-order">How to Order</Link>
+              <Link to="/seller-register">Become a Seller</Link>
+              <Link to="/seller">Seller Portal</Link>
+              <Link to="/account">My Account</Link>
+              <Link to="/complaints">Help & Complaints</Link>
+              <Link to="/complaint-status">Track complaint</Link>
+              <Link to="/order-status">Track order</Link>
             </nav>
             <Link to="/" hash="how-to-order" className="nav-whatsapp"><MessageCircle size={16} /> WhatsApp Ordering</Link>
           </div>
@@ -76,6 +82,12 @@ export function StoreLayout({ children }: { children: ReactNode }) {
           <nav aria-label="Footer navigation">
             <Link to="/" hash="shop">Shop groceries <ChevronRight size={15} /></Link>
             <Link to="/" hash="how-to-order">How to order <ChevronRight size={15} /></Link>
+            <Link to="/seller-register">Become a seller <ChevronRight size={15} /></Link>
+            <Link to="/seller">Seller portal <ChevronRight size={15} /></Link>
+            <Link to="/account">My account <ChevronRight size={15} /></Link>
+            <Link to="/complaints">Help & complaints <ChevronRight size={15} /></Link>
+            <Link to="/complaint-status">Track complaint <ChevronRight size={15} /></Link>
+            <Link to="/order-status">Track order <ChevronRight size={15} /></Link>
             <Link to="/admin">Store admin <ChevronRight size={15} /></Link>
           </nav>
         </div>
