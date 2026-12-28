@@ -1,7 +1,7 @@
 import { Link, createFileRoute, useRouter } from '@tanstack/react-router'
 import { useState, type FormEvent } from 'react'
 import { formatPrice } from '@/data/products'
-import { getAdmin, getAdminOrders, updateOrderShipping, updateOrderStatus } from '@/lib/store.functions'
+import { getAdmin, getAdminOrders, markCashOnDeliveryCollected, updateOrderShipping, updateOrderStatus } from '@/lib/store.functions'
 
 export const Route = createFileRoute('/admin/orders')({
   head: () => ({ meta: [{ title: 'Marketplace orders | THIYA MART' }, { name: 'robots', content: 'noindex' }] }),
@@ -36,6 +36,12 @@ function AdminOrdersPage() {
     } catch { setError('Could not save shipment details. Use a valid HTTPS tracking link.') }
     finally { setBusy('') }
   }
+  async function markCollected(id: string) {
+    setBusy(id); setError('')
+    try { await markCashOnDeliveryCollected({ data: id }); await router.invalidate() }
+    catch { setError('Could not confirm COD collection. Check the order payment status.') }
+    finally { setBusy('') }
+  }
   async function change(id: string, status: OrderStatus) {
     setBusy(id); setError('')
     try { await updateOrderStatus({ data: { id, status } }); await router.invalidate() }
@@ -56,6 +62,7 @@ function AdminOrdersPage() {
           <p><strong>Delivery:</strong> {order.address}, {order.city}, Tamil Nadu {order.pincode}</p>
           <ul>{lines.map((line, index) => <li key={index}>{line.name} ({line.unit}) × {line.quantity} · {line.sellerName}</li>)}</ul>
           <p><strong>Payment:</strong> {order.paymentMethod === 'cash_on_delivery' ? 'Cash on Delivery' : 'Razorpay Online'} · {order.paymentStatus}</p>
+          {order.paymentMethod === 'cash_on_delivery' && order.paymentStatus === 'pending' && <button className="button button-secondary" type="button" disabled={!!busy} onClick={() => void markCollected(order.id)}>Confirm COD money collected</button>}
           <p><small>Placed: {new Date(order.createdAt).toLocaleString()}</small></p>
           <label>Order status<select value={order.status} disabled={busy === order.id || !!busy} onChange={event => void change(order.id, event.currentTarget.value as OrderStatus)}>
             <option value="placed">Placed</option><option value="confirmed">Confirmed</option><option value="processing">Processing</option><option value="shipped">Shipped</option><option value="delivered">Delivered</option><option value="cancelled">Cancelled</option>
