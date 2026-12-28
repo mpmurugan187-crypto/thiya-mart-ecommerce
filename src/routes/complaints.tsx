@@ -45,7 +45,7 @@ function ComplaintsPage() {
       {reference ? <div className="notice" role="status">
         <h2>Complaint submitted</h2><p>Your complaint has been recorded for support-team review.</p>
         <p><strong>Tracking reference: {reference}</strong></p>
-        <p>Save this number. A public complaint-status lookup is not available yet; contact support with this reference.</p>
+        <p>Save this number. You can check its latest status using the complaint tracking page.</p><Link className="button button-secondary" to="/complaint-status">Track this complaint</Link>
         <button className="button button-secondary" type="button" onClick={() => setReference('')}>Submit another complaint</button>
       </div> : <form className="field-stack" onSubmit={submit}>
         <label>Full name<input name="customerName" autoComplete="name" minLength={2} maxLength={100} required /></label>
