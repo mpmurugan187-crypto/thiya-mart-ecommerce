@@ -424,6 +424,7 @@ export const placeCashOnDeliveryOrder = createServerFn({ method: 'POST' })
       address: data.address,
       city: data.city,
       pincode: data.pincode,
+      customerId: (await getUser())?.id ?? null,
       items: JSON.stringify(snapshot),
       subtotal,
       paymentMethod: 'cash_on_delivery',
@@ -433,6 +434,29 @@ export const placeCashOnDeliveryOrder = createServerFn({ method: 'POST' })
     })
     return { success: true, reference, subtotal }
   })
+
+
+export const getCustomerAccountOrders = createServerFn({ method: 'GET' }).handler(async () => {
+  setResponseHeader('Cache-Control', 'private, no-store')
+  const user = await getUser()
+  if (!user) return { access: 'guest' as const, email: null, orders: [] }
+  const customerOrders = await getDb().select({
+    id: orders.id,
+    reference: orders.reference,
+    customerName: orders.customerName,
+    phone: orders.phone,
+    address: orders.address,
+    city: orders.city,
+    pincode: orders.pincode,
+    items: orders.items,
+    subtotal: orders.subtotal,
+    paymentMethod: orders.paymentMethod,
+    paymentStatus: orders.paymentStatus,
+    status: orders.status,
+    createdAt: orders.createdAt,
+  }).from(orders).where(eq(orders.customerId, user.id)).orderBy(desc(orders.createdAt)).limit(100)
+  return { access: 'customer' as const, email: user.email ?? null, orders: customerOrders }
+})
 
 export const getAdminOrders = createServerFn({ method: 'GET' }).handler(async () => {
   setResponseHeader('Cache-Control', 'private, no-store')
