@@ -1,4 +1,5 @@
 import { createServerFn } from '@tanstack/react-start'
+import { createHmac, timingSafeEqual } from 'node:crypto'
 import { setResponseHeader } from '@tanstack/react-start/server'
 import { getUser } from '@netlify/identity'
 import { and, asc, desc, eq, inArray } from 'drizzle-orm'
@@ -435,6 +436,115 @@ export const placeCashOnDeliveryOrder = createServerFn({ method: 'POST' })
     return { success: true, reference, subtotal }
   })
 
+
+
+const razorpayPaymentInput = placeOrderInput
+
+export const createRazorpayOrder = createServerFn({ method: 'POST' })
+  .validator(razorpayPaymentInput)
+  .handler(async ({ data }) => {
+    const keyId = process.env.RAZORPAY_KEY_ID
+    const keySecret = process.env.RAZORPAY_KEY_SECRET
+    if (!keyId || !keySecret) throw new Error('Online payment is not configured yet. Please use Cash on Delivery.')
+
+    const uniqueIds = [...new Set(data.items.map((item) => item.productId))]
+    if (uniqueIds.length !== data.items.length) throw new Error('Duplicate cart items are not allowed.')
+    const catalog = await getDb().select({
+      id: products.id, name: products.name, unit: products.unit, price: products.price,
+      sellerId: products.sellerId, sellerName: sellerApplications.businessName,
+    }).from(products)
+      .leftJoin(sellerApplications, eq(products.sellerId, sellerApplications.id))
+      .where(inArray(products.id, uniqueIds))
+    if (catalog.length !== uniqueIds.length) throw new Error('One or more products are no longer available.')
+    const byId = new Map(catalog.map((item) => [item.id, item]))
+    const snapshot = data.items.map((line) => {
+      const product = byId.get(line.productId)
+      if (!product) throw new Error('A product is no longer available.')
+      return {
+        productId: product.id, name: product.name, unit: product.unit,
+        unitPrice: product.price, quantity: line.quantity, sellerId: product.sellerId,
+        sellerName: product.sellerName ?? 'THIYA MART',
+      }
+    })
+    const subtotal = snapshot.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0)
+    if (!Number.isSafeInteger(subtotal) || subtotal < 100 || subtotal > 100000000) {
+      throw new Error('The online payment total must be between ₹1 and ₹10,00,000.')
+    }
+    const id = crypto.randomUUID()
+    const reference = `TM-ORD-${Date.now().toString(36).toUpperCase()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`
+    const apiResponse = await fetch('https://api.razorpay.com/v1/orders', {
+      method: 'POST',
+      headers: {
+        Authorization: `Basic ${Buffer.from(`${keyId}:${keySecret}`).toString('base64')}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ amount: subtotal, currency: 'INR', receipt: reference, notes: { thiya_reference: reference } }),
+    })
+    if (!apiResponse.ok) throw new Error('Razorpay could not create the payment order. Please retry or choose Cash on Delivery.')
+    const razorpayOrder = await apiResponse.json() as { id?: string; amount?: number; currency?: string }
+    if (!razorpayOrder.id || razorpayOrder.amount !== subtotal || razorpayOrder.currency !== 'INR') {
+      throw new Error('Razorpay returned an invalid payment order.')
+    }
+    await getDb().insert(orders).values({
+      id, reference, customerName: data.customerName, phone: data.phone,
+      address: data.address, city: data.city, pincode: data.pincode,
+      customerId: (await getUser())?.id ?? null,
+      items: JSON.stringify(snapshot), subtotal,
+      paymentMethod: 'razorpay', paymentStatus: 'pending', status: 'placed',
+      razorpayOrderId: razorpayOrder.id, createdAt: new Date().toISOString(),
+    })
+    return { keyId, razorpayOrderId: razorpayOrder.id, amount: subtotal, currency: 'INR' as const, reference, customerName: data.customerName, phone: data.phone }
+  })
+
+const verifyRazorpayPaymentInput = z.object({
+  reference: z.string().min(12).max(80),
+  razorpayOrderId: z.string().min(5).max(100),
+  razorpayPaymentId: z.string().min(5).max(100),
+  razorpaySignature: z.string().regex(/^[a-f0-9]{64}$/i),
+})
+
+export const verifyRazorpayPayment = createServerFn({ method: 'POST' })
+  .validator(verifyRazorpayPaymentInput)
+  .handler(async ({ data }) => {
+    const keyId = process.env.RAZORPAY_KEY_ID
+    const keySecret = process.env.RAZORPAY_KEY_SECRET
+    if (!keyId || !keySecret) throw new Error('Online payment is not configured.')
+    const [order] = await getDb().select().from(orders)
+      .where(eq(orders.reference, data.reference)).limit(1)
+    if (!order || order.paymentMethod !== 'razorpay' || order.razorpayOrderId !== data.razorpayOrderId) {
+      throw new Error('Payment order could not be verified.')
+    }
+    if (order.paymentStatus === 'paid' && order.razorpayPaymentId === data.razorpayPaymentId) {
+      return { success: true, reference: order.reference }
+    }
+    if (order.paymentStatus !== 'pending') throw new Error('This order is not awaiting payment.')
+    const expected = createHmac('sha256', keySecret)
+      .update(`${order.razorpayOrderId}|${data.razorpayPaymentId}`)
+      .digest()
+    const received = Buffer.from(data.razorpaySignature, 'hex')
+    if (expected.length !== received.length || !timingSafeEqual(expected, received)) {
+      throw new Error('Payment signature is invalid.')
+    }
+    const paymentResponse = await fetch(`https://api.razorpay.com/v1/payments/${encodeURIComponent(data.razorpayPaymentId)}`, {
+      headers: { Authorization: `Basic ${Buffer.from(`${keyId}:${keySecret}`).toString('base64')}` },
+    })
+    if (!paymentResponse.ok) throw new Error('Could not confirm payment status with Razorpay.')
+    const payment = await paymentResponse.json() as { order_id?: string; amount?: number; currency?: string; status?: string }
+    if (payment.order_id !== order.razorpayOrderId || payment.amount !== order.subtotal || payment.currency !== 'INR' || payment.status !== 'captured') {
+      throw new Error('Razorpay has not confirmed a captured payment for this order.')
+    }
+    const [updated] = await getDb().update(orders).set({
+      paymentStatus: 'paid', status: 'confirmed', razorpayPaymentId: data.razorpayPaymentId,
+    }).where(and(eq(orders.id, order.id), eq(orders.paymentStatus, 'pending'))).returning({ id: orders.id })
+    if (!updated) {
+      const [latest] = await getDb().select({ paymentStatus: orders.paymentStatus, razorpayPaymentId: orders.razorpayPaymentId })
+        .from(orders).where(eq(orders.id, order.id)).limit(1)
+      if (latest?.paymentStatus !== 'paid' || latest.razorpayPaymentId !== data.razorpayPaymentId) {
+        throw new Error('Payment was received but the order update needs support review.')
+      }
+    }
+    return { success: true, reference: order.reference }
+  })
 
 export const getCustomerAccountOrders = createServerFn({ method: 'GET' }).handler(async () => {
   setResponseHeader('Cache-Control', 'private, no-store')
