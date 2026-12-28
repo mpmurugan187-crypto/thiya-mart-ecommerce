@@ -4,7 +4,7 @@ import { getUser } from '@netlify/identity'
 import { asc, desc, eq } from 'drizzle-orm'
 import { z } from 'zod'
 import { getDb } from '../../db/index'
-import { products, storeSettings } from '../../db/schema'
+import { products, sellerApplications, storeSettings } from '../../db/schema'
 import { categories, sampleProducts } from '@/data/products'
 
 const OWNER_ID = '6b2f6af2b7db06332dda2bbc'
@@ -101,4 +101,34 @@ export const saveWhatsAppPhone = createServerFn({ method: 'POST' })
     await getDb().insert(storeSettings).values({ id: STORE_ID, whatsappPhone })
       .onConflictDoUpdate({ target: storeSettings.id, set: { whatsappPhone } })
     return { success: true }
+  })
+
+
+const sellerApplicationInput = z.object({
+  fullName: z.string().trim().min(2).max(100),
+  email: z.email().max(254),
+  phone: z.string().regex(/^[6-9]\\d{9}$/, 'Enter a valid 10-digit Indian mobile number.'),
+  businessName: z.string().trim().min(2).max(120),
+  businessType: z.enum(['individual', 'proprietorship', 'partnership', 'company', 'other']),
+  address: z.string().trim().min(10).max(500),
+})
+
+export const submitSellerApplication = createServerFn({ method: 'POST' })
+  .validator(sellerApplicationInput)
+  .handler(async ({ data }) => {
+    const id = crypto.randomUUID()
+    const reference = `TM-SLR-${Date.now().toString(36).toUpperCase()}-${crypto.randomUUID().slice(0, 6).toUpperCase()}`
+    await getDb().insert(sellerApplications).values({
+      id,
+      reference,
+      fullName: data.fullName,
+      email: data.email.toLowerCase(),
+      phone: data.phone,
+      businessName: data.businessName,
+      businessType: data.businessType,
+      address: data.address,
+      status: 'pending',
+      createdAt: new Date().toISOString(),
+    })
+    return { success: true, reference }
   })
