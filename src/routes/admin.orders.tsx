@@ -1,7 +1,7 @@
 import { Link, createFileRoute, useRouter } from '@tanstack/react-router'
 import { useState } from 'react'
 import { formatPrice } from '@/data/products'
-import { getAdmin, getAdminOrders, updateOrderStatus } from '@/lib/store.functions'
+import { getAdmin, getAdminOrders, updateOrderShipping, updateOrderStatus } from '@/lib/store.functions'
 
 export const Route = createFileRoute('/admin/orders')({
   head: () => ({ meta: [{ title: 'Marketplace orders | THIYA MART' }, { name: 'robots', content: 'noindex' }] }),
@@ -22,6 +22,20 @@ function AdminOrdersPage() {
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   if (access !== 'owner' && access !== 'admin') return <main className="container inner-page"><section className="panel"><h1>Admin sign-in required</h1><Link className="button button-primary" to="/admin">Open admin sign-in</Link></section></main>
+  async function saveShipping(event: React.FormEvent<HTMLFormElement>, id: string) {
+    event.preventDefault()
+    const values = new FormData(event.currentTarget)
+    setBusy(id); setError('')
+    try {
+      await updateOrderShipping({ data: {
+        id, carrier: String(values.get('carrier') ?? ''),
+        trackingNumber: String(values.get('trackingNumber') ?? ''),
+        trackingUrl: String(values.get('trackingUrl') ?? ''),
+      } })
+      await router.invalidate()
+    } catch { setError('Could not save shipment details. Use a valid HTTPS tracking link.') }
+    finally { setBusy('') }
+  }
   async function change(id: string, status: OrderStatus) {
     setBusy(id); setError('')
     try { await updateOrderStatus({ data: { id, status } }); await router.invalidate() }
@@ -41,11 +55,18 @@ function AdminOrdersPage() {
           <p><strong>Customer:</strong> {order.customerName} · <a href={`tel:${order.phone}`}>{order.phone}</a></p>
           <p><strong>Delivery:</strong> {order.address}, {order.city}, Tamil Nadu {order.pincode}</p>
           <ul>{lines.map((line, index) => <li key={index}>{line.name} ({line.unit}) × {line.quantity} · {line.sellerName}</li>)}</ul>
-          <p><strong>Payment:</strong> Cash on Delivery · {order.paymentStatus}</p>
+          <p><strong>Payment:</strong> {order.paymentMethod === 'cash_on_delivery' ? 'Cash on Delivery' : 'Razorpay Online'} · {order.paymentStatus}</p>
           <p><small>Placed: {new Date(order.createdAt).toLocaleString()}</small></p>
           <label>Order status<select value={order.status} disabled={busy === order.id || !!busy} onChange={event => void change(order.id, event.currentTarget.value as OrderStatus)}>
             <option value="placed">Placed</option><option value="confirmed">Confirmed</option><option value="processing">Processing</option><option value="shipped">Shipped</option><option value="delivered">Delivered</option><option value="cancelled">Cancelled</option>
           </select></label>
+          <form className="field-stack" style={{ marginTop: 14 }} onSubmit={event => void saveShipping(event, order.id)}>
+            <h3>Shipping & tracking</h3>
+            <label>Courier / carrier<input name="carrier" defaultValue={order.shippingCarrier ?? ''} maxLength={100} placeholder="Courier name" /></label>
+            <label>Tracking number<input name="trackingNumber" defaultValue={order.trackingNumber ?? ''} maxLength={100} placeholder="Tracking / AWB number" /></label>
+            <label>Tracking link (HTTPS)<input name="trackingUrl" type="url" defaultValue={order.trackingUrl ?? ''} maxLength={500} placeholder="https://courier.example/track" /></label>
+            <button className="button button-secondary" type="submit" disabled={!!busy}>{busy === order.id ? 'Saving…' : 'Save shipping details'}</button>
+          </form>
         </section>
       })}
     </div>}
