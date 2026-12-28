@@ -590,6 +590,30 @@ export const updateOrderStatus = createServerFn({ method: 'POST' })
   })
 
 
+
+const orderShippingInput = z.object({
+  id: z.string().uuid(),
+  carrier: z.string().trim().max(100).optional().default(''),
+  trackingNumber: z.string().trim().max(100).optional().default(''),
+  trackingUrl: z.string().trim().max(500).optional().default('').refine((value) => {
+    if (!value) return true
+    try { return new URL(value).protocol === 'https:' } catch { return false }
+  }, 'Tracking link must use HTTPS.'),
+})
+
+export const updateOrderShipping = createServerFn({ method: 'POST' })
+  .validator(orderShippingInput)
+  .handler(async ({ data }) => {
+    await requireAdmin()
+    const [updated] = await getDb().update(orders).set({
+      shippingCarrier: data.carrier,
+      trackingNumber: data.trackingNumber,
+      trackingUrl: data.trackingUrl,
+    }).where(eq(orders.id, data.id)).returning({ id: orders.id })
+    if (!updated) throw new Error('Order not found.')
+    return { success: true }
+  })
+
 const orderLookupInput = z.string().trim().toUpperCase()
   .regex(/^TM-ORD-[A-Z0-9-]{8,60}$/, 'Enter a valid THIYA MART order reference.')
 
@@ -602,6 +626,9 @@ export const getOrderStatus = createServerFn({ method: 'GET' })
       status: orders.status,
       paymentMethod: orders.paymentMethod,
       paymentStatus: orders.paymentStatus,
+      shippingCarrier: orders.shippingCarrier,
+      trackingNumber: orders.trackingNumber,
+      trackingUrl: orders.trackingUrl,
       createdAt: orders.createdAt,
     }).from(orders).where(eq(orders.reference, reference)).limit(1)
     return order ?? null
