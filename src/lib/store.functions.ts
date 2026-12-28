@@ -179,6 +179,43 @@ export const getSellerDashboard = createServerFn({ method: 'GET' }).handler(asyn
   return { access: 'seller' as const, application, products: items }
 })
 
+export const getSellerOrders = createServerFn({ method: 'GET' }).handler(async () => {
+  setResponseHeader('Cache-Control', 'private, no-store')
+  const { application } = await requireApprovedSeller()
+  const recentOrders = await getDb().select().from(orders).orderBy(desc(orders.createdAt)).limit(100)
+  return recentOrders.flatMap((order) => {
+    let allItems: Array<{
+      productId: string
+      name: string
+      unit: string
+      unitPrice: number
+      quantity: number
+      sellerId: string | null
+    }> = []
+    try {
+      const parsed: unknown = JSON.parse(order.items)
+      if (Array.isArray(parsed)) allItems = parsed
+    } catch {
+      return []
+    }
+    const sellerItems = allItems.filter((item) => item.sellerId === application.id)
+    if (!sellerItems.length) return []
+    return [{
+      id: order.id,
+      reference: order.reference,
+      customerName: order.customerName,
+      phone: order.phone,
+      address: order.address,
+      city: order.city,
+      pincode: order.pincode,
+      status: order.status,
+      createdAt: order.createdAt,
+      items: sellerItems,
+      subtotal: sellerItems.reduce((sum, item) => sum + item.unitPrice * item.quantity, 0),
+    }]
+  })
+})
+
 export const saveSellerProduct = createServerFn({ method: 'POST' })
   .validator(productInput)
   .handler(async ({ data: { id, ...fields } }) => {
