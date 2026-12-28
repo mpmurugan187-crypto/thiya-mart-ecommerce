@@ -259,14 +259,15 @@ export const getSellerOrders = createServerFn({ method: 'GET' }).handler(async (
 
 export const saveSellerProduct = createServerFn({ method: 'POST' })
   .validator(productInput)
-  .handler(async ({ data: { id, ...fields } }) => {
+  .handler(async ({ data: { id, featured: _requestedFeatured, ...fields } }) => {
     const { application } = await requireApprovedSeller()
+    // Featured placement is controlled by marketplace administrators, never by sellers.
     if (id) {
-      const [updated] = await getDb().update(products).set(fields)
+      const [updated] = await getDb().update(products).set({ ...fields, featured: false })
         .where(and(eq(products.id, id), eq(products.sellerId, application.id))).returning({ id: products.id })
       if (!updated) throw new Error('You can only edit your own products.')
     } else {
-      await getDb().insert(products).values({ ...fields, id: crypto.randomUUID(), sellerId: application.id })
+      await getDb().insert(products).values({ ...fields, featured: false, id: crypto.randomUUID(), sellerId: application.id })
     }
     return { success: true }
   })
