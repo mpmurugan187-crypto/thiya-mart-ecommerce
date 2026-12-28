@@ -6,7 +6,11 @@ import { getSellerDashboard, getSellerOrders, removeSellerProduct, saveSellerPro
 
 export const Route = createFileRoute('/seller')({
   head: () => ({ meta: [{ title: 'Seller dashboard | THIYA MART' }, { name: 'robots', content: 'noindex' }] }),
-  loader: async () => {\n    const dashboard = await getSellerDashboard()\n    const orders = dashboard.access === 'seller' ? await getSellerOrders() : []\n    return { ...dashboard, orders }\n  },
+  loader: async () => {
+    const dashboard = await getSellerDashboard()
+    const orders = dashboard.access === 'seller' ? await getSellerOrders() : []
+    return { ...dashboard, orders }
+  },
   component: SellerDashboardPage,
 })
 
