@@ -1,5 +1,18 @@
 import { boolean, integer, pgTable, text } from 'drizzle-orm/pg-core'
 
+export const sellerApplications = pgTable('seller_applications', {
+  id: text().primaryKey(),
+  reference: text().notNull().unique(),
+  fullName: text('full_name').notNull(),
+  email: text().notNull(),
+  phone: text().notNull(),
+  businessName: text('business_name').notNull(),
+  businessType: text('business_type').notNull(),
+  address: text().notNull(),
+  status: text().notNull().default('pending'),
+  createdAt: text('created_at').notNull(),
+})
+
 export const products = pgTable('products', {
   id: text().primaryKey(),
   name: text().notNull(),
@@ -15,20 +28,6 @@ export const products = pgTable('products', {
 export const storeSettings = pgTable('store_settings', {
   id: text().primaryKey(),
   whatsappPhone: text('whatsapp_phone').notNull(),
-})
-
-
-export const sellerApplications = pgTable('seller_applications', {
-  id: text().primaryKey(),
-  reference: text().notNull().unique(),
-  fullName: text('full_name').notNull(),
-  email: text().notNull(),
-  phone: text().notNull(),
-  businessName: text('business_name').notNull(),
-  businessType: text('business_type').notNull(),
-  address: text().notNull(),
-  status: text().notNull().default('pending'),
-  createdAt: text('created_at').notNull(),
 })
 
 
