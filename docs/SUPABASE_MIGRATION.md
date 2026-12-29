@@ -22,6 +22,13 @@ Configure these as deployment/local environment variables only:
 
 The publishable key is not a substitute for Row Level Security. Enable and test RLS for every table before allowing client access. Prefer server-side Drizzle access for privileged marketplace operations; never send the service-role key to the client.
 
+## Current branch progress
+
+- Added `supabase/migrations/0001_initial_schema.sql` for the existing Drizzle marketplace tables, including seller applications, products, settings, complaints, orders, seller order statuses, commission entries, and payouts.
+- Enabled Row Level Security on those tables without adding public policies. Keep privileged database access server-side.
+- Pointed Drizzle migration output to `supabase/migrations`.
+- Runtime database and identity adapters are intentionally still Netlify-backed. The runtime driver change is deferred until the dependency lockfile and Auth/session replacement can be updated and tested together; do not deploy this branch as a working Supabase app yet.
+
 ## Migration sequence
 
 1. Keep the current Netlify production site and database untouched.
