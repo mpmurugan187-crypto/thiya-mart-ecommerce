@@ -1,5 +1,6 @@
 import { Link, createFileRoute } from '@tanstack/react-router'
 import { createSupabaseBrowserClient } from '@/lib/supabase/client'
+import type { AuthChangeEvent, Session } from '@supabase/supabase-js'
 import { useEffect, useState, type FormEvent } from 'react'
 import { formatPrice } from '@/data/products'
 import { getCustomerAccountOrders } from '@/lib/store.functions'
@@ -24,10 +25,10 @@ function CustomerAccountPage() {
     let unsubscribe = () => {}
     try {
       const supabase = createSupabaseBrowserClient()
-      supabase.auth.getSession().then(({ data }) => {
-        if (active && data.session) window.location.replace('/account')
+      supabase.auth.getSession().then((result: { data: { session: Session | null } }) => {
+        if (active && result.data.session) window.location.replace('/account')
       })
-      const { data } = supabase.auth.onAuthStateChange((event, session) => {
+      const { data } = supabase.auth.onAuthStateChange((event: AuthChangeEvent, session: Session | null) => {
         if (!active) return
         if (event === 'PASSWORD_RECOVERY') {
           setMode('reset')
