@@ -34,7 +34,7 @@ async function loadRazorpayCheckout() {
     script.src = 'https://checkout.razorpay.com/v1/checkout.js'
     script.async = true
     script.onload = () => resolve()
-    script.onerror = () => reject(new Error('Razorpay checkout could not load.'))
+    script.onerror = () => { script.remove(); reject(new Error('Razorpay checkout could not load.')) }
     document.body.appendChild(script)
   })
   if (!(window as RazorpayWindow).Razorpay) throw new Error('Razorpay checkout is unavailable.')
@@ -47,10 +47,10 @@ export const Route = createFileRoute('/cart')({
 })
 
 function CartPage() {
-  const { products, whatsappPhone, available } = Route.useLoaderData()
+  const { products, whatsappPhone, available, onlinePaymentMode } = Route.useLoaderData()
   const { ready, quantities, remove, clear } = useCart()
   const [error, setError] = useState('')
-  const [orderReference, setOrderReference] = useState('')
+  const [completedOrder, setCompletedOrder] = useState<{ reference: string; method: 'cod' | 'test' | 'live' } | null>(null)
   const [placing, setPlacing] = useState(false)
   const lines = products.filter((product) => quantities[product.id]).map((product) => ({
     product,
@@ -62,6 +62,7 @@ function CartPage() {
   const count = lines.reduce((sum, line) => sum + line.quantity, 0)
 
   async function payOnline() {
+    if (placing || onlinePaymentMode === 'disabled') return
     const form = document.getElementById('delivery-form') as HTMLFormElement | null
     if (!form || !form.reportValidity() || !lines.length || missing.length) return
     const data = new FormData(form)
@@ -98,7 +99,7 @@ function CartPage() {
               razorpayPaymentId: response.razorpay_payment_id,
               razorpaySignature: response.razorpay_signature,
             } })
-            setOrderReference(paymentOrder.reference)
+            setCompletedOrder({ reference: paymentOrder.reference, method: paymentOrder.mode })
             clear()
           } catch {
             setError('Payment was returned but could not be confirmed. Do not pay again yet. Contact THIYA MART with reference ' + paymentOrder.reference + '.')
@@ -116,6 +117,7 @@ function CartPage() {
   }
 
   async function placeCodOrder() {
+    if (placing) return
     const form = document.getElementById('delivery-form') as HTMLFormElement | null
     if (!form || !form.reportValidity() || !lines.length || missing.length) return
     const data = new FormData(form)
@@ -132,7 +134,7 @@ function CartPage() {
         pincode: String(data.get('pincode') ?? '').trim(),
         items: lines.map(({ product, quantity }) => ({ productId: product.id, quantity })),
       } })
-      setOrderReference(result.reference)
+      setCompletedOrder({ reference: result.reference, method: 'cod' })
       clear()
     } catch {
       setError('Order could not be placed. Please check your details and try again.')
@@ -144,7 +146,7 @@ function CartPage() {
   function order(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setError('')
-    if (!available || !whatsappPhone || !lines.length || missing.length) return
+    if (placing || !available || !whatsappPhone || !lines.length || missing.length) return
 
     const data = new FormData(event.currentTarget)
     const name = String(data.get('name') ?? '').trim()
@@ -176,7 +178,7 @@ function CartPage() {
     <div className="container inner-page">
       <Link to="/" hash="shop" className="text-link back-link"><ArrowLeft size={17} /> Continue shopping</Link>
       <div className="page-heading"><h1>Shopping cart</h1><p>Review your basket and add your delivery details.</p></div>
-      {orderReference && <div className="notice" role="status"><h2>Order placed successfully!</h2><p>Your order reference: <strong>{orderReference}</strong></p><p>Payment: Cash on Delivery. Keep this reference to contact THIYA MART.</p><Link to="/order-status" className="text-link">Track this order</Link></div>}
+      {completedOrder && <div className="notice" role="status"><h2>{completedOrder.method === 'test' ? 'Test payment confirmed' : 'Order placed successfully!'}</h2><p>Your order reference: <strong>{completedOrder.reference}</strong></p><p>{completedOrder.method === 'cod' ? 'Payment: Cash on Delivery.' : completedOrder.method === 'test' ? 'Razorpay Test Mode — no real payment or delivery.' : 'Payment: Razorpay online payment confirmed.'} Keep this reference to contact THIYA MART.</p><Link to="/order-status" className="text-link">Track this order</Link></div>}
       {!ready ? <div className="empty-panel" aria-busy="true"><p>Loading your cart…</p></div> : (
         <>
           {!available && <p className="notice" role="status">The live catalog is temporarily unavailable. Please try again before ordering.</p>}
@@ -218,8 +220,9 @@ function CartPage() {
                   </div>
                   {error && <p className="error-text" role="alert">{error}</p>}
                   {available && !whatsappPhone && <p className="notice">WhatsApp ordering opens once THIYA MART sets its store number.</p>}
-                  <button type="button" className="button button-primary order-button" onClick={() => void payOnline()} disabled={placing || !available || missing.length > 0}>{placing ? 'Opening secure payment…' : 'Pay Online with Razorpay'}</button>\n                  <button type="button" className="button button-secondary order-button" onClick={() => void placeCodOrder()} disabled={placing || !available || missing.length > 0}>{placing ? 'Placing order…' : 'Place Cash on Delivery Order'}</button>
-                  {whatsappPhone && <button type="submit" className="button button-secondary order-button" disabled={!available || missing.length > 0}><MessageCircle size={20} /> Order on WhatsApp</button>}
+                  {onlinePaymentMode === 'disabled' ? <p className="field-hint">Online payment is not enabled yet. Cash on Delivery is available.</p> : <button type="button" className="button button-primary order-button" onClick={() => void payOnline()} disabled={placing || !available || missing.length > 0}>{placing ? 'Opening secure payment…' : onlinePaymentMode === 'test' ? 'Test payment with Razorpay' : 'Pay Online with Razorpay'}</button>}
+                  <button type="button" className="button button-secondary order-button" onClick={() => void placeCodOrder()} disabled={placing || !available || missing.length > 0}>{placing ? 'Placing order…' : 'Place Cash on Delivery Order'}</button>
+                  {whatsappPhone && <button type="submit" className="button button-secondary order-button" disabled={placing || !available || missing.length > 0}><MessageCircle size={20} /> Order on WhatsApp</button>}
                   <p className="field-hint">Online payments are confirmed by the server before the order is marked paid. Cash on Delivery remains available.</p>
                 </form>
               </section>

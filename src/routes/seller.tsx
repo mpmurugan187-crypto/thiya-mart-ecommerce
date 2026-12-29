@@ -134,7 +134,7 @@ function SellerDashboardPage() {
     {data.payouts && <section className="panel" style={{ padding: 20, marginBottom: 24 }}>
       <h2>My earnings & payouts</h2>
       <p><strong>Available for payout:</strong> {formatPrice(data.payouts.availableAmount)}</p>
-      <p className="field-hint">Your available balance includes completed, paid orders after the 5% THIYA MART commission. Payouts are processed manually by the marketplace team.</p>
+      <p className="field-hint">Your available balance includes completed, paid orders after the recorded THIYA MART commission and any recorded deductions. The proposed commission-tax rule is a staging-only preview. Payouts are processed manually by the marketplace team.</p>
       <button className="button button-primary" type="button" disabled={busy || data.payouts.availableAmount <= 0} onClick={() => void requestPayout()}>{busy ? 'Please wait…' : 'Request payout'}</button>
       <h3 style={{ marginTop: 20 }}>Sales & commission deductions</h3>
       {data.payouts.entries.length ? <div className="field-stack">{data.payouts.entries.map(entry => <article className="panel" key={entry.id} style={{ padding: 14 }}>

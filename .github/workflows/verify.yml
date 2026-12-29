@@ -30,3 +30,6 @@ jobs:
         run: pnpm build
       - name: Type check
         run: pnpm typecheck
+
+      - name: Test marketplace payment and commission policy
+        run: pnpm test

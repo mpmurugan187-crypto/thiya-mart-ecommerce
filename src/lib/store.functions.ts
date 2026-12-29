@@ -7,6 +7,7 @@ import { z } from 'zod'
 import { getDb } from '../../db/index'
 import { customerComplaints, orders, products, sellerApplications, sellerCommissionEntries, sellerOrderStatuses, sellerPayouts, storeSettings } from '../../db/schema'
 import { categories, sampleProducts } from '@/data/products'
+import { calculateCommission, commissionTaxPreviewEnabled, getCheckoutMode, getVerificationMode } from './marketplace-policy'
 
 const OWNER_ID = '6b2f6af2b7db06332dda2bbc'
 const STORE_ID = 'thiya-mart'
@@ -48,7 +49,7 @@ async function readStore() {
       .orderBy(desc(products.featured), asc(products.position), asc(products.name)),
     getDb().select().from(storeSettings).where(eq(storeSettings.id, STORE_ID)).limit(1),
   ])
-  return { products: items, whatsappPhone: settings?.whatsappPhone ?? '', available: true }
+  return { products: items, whatsappPhone: settings?.whatsappPhone ?? '', available: true, onlinePaymentMode: getCheckoutMode(process.env) }
 }
 
 export const getStore = createServerFn({ method: 'GET' }).handler(async () => {
@@ -56,7 +57,7 @@ export const getStore = createServerFn({ method: 'GET' }).handler(async () => {
   try {
     return await readStore()
   } catch {
-    return { products: sampleProducts, whatsappPhone: '', available: false }
+    return { products: sampleProducts, whatsappPhone: '', available: false, onlinePaymentMode: 'disabled' as const }
   }
 })
 
@@ -447,9 +448,10 @@ const razorpayPaymentInput = placeOrderInput
 export const createRazorpayOrder = createServerFn({ method: 'POST' })
   .validator(razorpayPaymentInput)
   .handler(async ({ data }) => {
-    const keyId = process.env.RAZORPAY_KEY_ID
-    const keySecret = process.env.RAZORPAY_KEY_SECRET
-    if (!keyId || !keySecret) throw new Error('Online payment is not configured yet. Please use Cash on Delivery.')
+    const mode = getCheckoutMode(process.env)
+    const keyId = process.env.RAZORPAY_KEY_ID?.trim()
+    const keySecret = process.env.RAZORPAY_KEY_SECRET?.trim()
+    if (mode === 'disabled' || !keyId || !keySecret) throw new Error('Online payment is not enabled yet. Please use Cash on Delivery.')
 
     const uniqueIds = [...new Set(data.items.map((item) => item.productId))]
     if (uniqueIds.length !== data.items.length) throw new Error('Duplicate cart items are not allowed.')
@@ -497,7 +499,7 @@ export const createRazorpayOrder = createServerFn({ method: 'POST' })
       paymentMethod: 'razorpay', paymentStatus: 'pending', status: 'placed',
       razorpayOrderId: razorpayOrder.id, createdAt: new Date().toISOString(),
     })
-    return { keyId, razorpayOrderId: razorpayOrder.id, amount: subtotal, currency: 'INR' as const, reference, customerName: data.customerName, phone: data.phone }
+    return { keyId, mode, razorpayOrderId: razorpayOrder.id, amount: subtotal, currency: 'INR' as const, reference, customerName: data.customerName, phone: data.phone }
   })
 
 const verifyRazorpayPaymentInput = z.object({
@@ -510,9 +512,9 @@ const verifyRazorpayPaymentInput = z.object({
 export const verifyRazorpayPayment = createServerFn({ method: 'POST' })
   .validator(verifyRazorpayPaymentInput)
   .handler(async ({ data }) => {
-    const keyId = process.env.RAZORPAY_KEY_ID
-    const keySecret = process.env.RAZORPAY_KEY_SECRET
-    if (!keyId || !keySecret) throw new Error('Online payment is not configured.')
+    const keyId = process.env.RAZORPAY_KEY_ID?.trim()
+    const keySecret = process.env.RAZORPAY_KEY_SECRET?.trim()
+    if (getVerificationMode(process.env) === 'disabled' || !keyId || !keySecret) throw new Error('Online payment verification is not configured.')
     const [order] = await getDb().select().from(orders)
       .where(eq(orders.reference, data.reference)).limit(1)
     if (!order || order.paymentMethod !== 'razorpay' || order.razorpayOrderId !== data.razorpayOrderId) {
@@ -601,35 +603,27 @@ async function createCommissionEntriesForOrder(orderId: string) {
   }
   const createdAt = new Date().toISOString()
   for (const [sellerId, grossAmount] of totals) {
-    const commissionAmount = Math.round(grossAmount * 0.05)
-    // Business rule requested by the owner: consider the seller's cumulative marketplace commission for this UTC calendar month.
-    // ₹1,00,000 = 10,000,000 paise. The 18% rate is provisional and must be confirmed by a GST professional before production.
-    const now = new Date(createdAt)
-    const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString()
-    const monthEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toISOString()
-    const monthEntries = await getDb().select({
-      commissionAmount: sellerCommissionEntries.commissionAmount,
-      createdAt: sellerCommissionEntries.createdAt,
-    }).from(sellerCommissionEntries).where(eq(sellerCommissionEntries.sellerId, sellerId))
-    const commissionAlreadyThisMonth = monthEntries
-      .filter((entry) => entry.createdAt >= monthStart && entry.createdAt < monthEnd)
-      .reduce((sum, entry) => sum + entry.commissionAmount, 0)
-    const monthlyCommissionAfterThisSale = commissionAlreadyThisMonth + commissionAmount
-    const commissionTaxAmount = Math.round(commissionAmount * 0.18)
-    // Below ₹1,00,000 monthly commission: seller bears this commission tax.
-    // At/above ₹1,00,000: THIYA MART bears it; do not deduct it from seller settlement.
-    const sellerBorneCommissionTaxAmount = monthlyCommissionAfterThisSale < 10_000_000
-      ? commissionTaxAmount
-      : 0
+    const previewTax = commissionTaxPreviewEnabled(process.env)
+    let commissionAlreadyThisMonth = 0
+    if (previewTax) {
+      const now = new Date(createdAt)
+      const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString()
+      const monthEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toISOString()
+      const monthEntries = await getDb().select({
+        commissionAmount: sellerCommissionEntries.commissionAmount,
+        createdAt: sellerCommissionEntries.createdAt,
+      }).from(sellerCommissionEntries).where(eq(sellerCommissionEntries.sellerId, sellerId))
+      commissionAlreadyThisMonth = monthEntries
+        .filter((entry) => entry.createdAt >= monthStart && entry.createdAt < monthEnd)
+        .reduce((sum, entry) => sum + entry.commissionAmount, 0)
+    }
+    const amounts = calculateCommission(grossAmount, commissionAlreadyThisMonth, previewTax)
     await getDb().insert(sellerCommissionEntries).values({
       id: crypto.randomUUID(),
       orderId,
       sellerId,
       grossAmount,
-      commissionAmount,
-      commissionTaxAmount,
-      platformBorneCommissionTaxAmount: commissionTaxAmount - sellerBorneCommissionTaxAmount,
-      sellerAmount: grossAmount - commissionAmount - sellerBorneCommissionTaxAmount,
+      ...amounts,
       status: 'earned',
       createdAt,
     }).onConflictDoNothing({

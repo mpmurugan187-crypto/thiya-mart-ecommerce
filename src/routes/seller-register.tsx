@@ -72,7 +72,7 @@ function SellerRegisterPage() {
               <h2 id="seller-terms-heading">Seller terms &amp; conditions</h2>
               <ul>
                 <li>THIYA MART deducts a 5% marketplace commission from each completed sale.</li>
-                <li>Under the proposed platform policy, when a seller's cumulative THIYA MART commission for a calendar month is below ₹1,00,000, the seller bears the configured commission tax. When the monthly commission reaches ₹1,00,000 or more, THIYA MART bears the commission tax for subsequent completed sales in that month. The configured 18% rate and this cost-allocation policy are provisional and require review by a qualified Indian GST professional. THIYA MART remains responsible for its own statutory tax compliance and invoicing obligations.</li>
+                <li>A proposed commission-tax cost allocation is currently a staging-only preview. It does not deduct additional commission tax from production seller balances. THIYA MART will communicate the final reviewed policy and applicable terms before it takes effect.</li>
                 <li>The seller is responsible for product packing, shipping and courier charges.</li>
                 <li>The seller is responsible for applicable payment-processing charges and return/refund-related costs, subject to applicable law and the marketplace's published policies. Any deduction from settlement must be shown transparently.</li>
                 <li>THIYA MART does not undertake to pay these seller-side operating costs.</li>
