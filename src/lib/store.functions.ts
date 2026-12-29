@@ -7,6 +7,7 @@ import { z } from 'zod'
 import { getDb } from '../../db/index'
 import { customerComplaints, orders, products, sellerApplications, sellerCommissionEntries, sellerOrderStatuses, sellerPayouts, storeSettings } from '../../db/schema'
 import { categories, sampleProducts } from '@/data/products'
+import { calculateCommission, commissionTaxPreviewEnabled, getCheckoutMode, getVerificationMode } from './marketplace-policy'
 
 const OWNER_ID = '6b2f6af2b7db06332dda2bbc'
 const STORE_ID = 'thiya-mart'
@@ -48,7 +49,7 @@ async function readStore() {
       .orderBy(desc(products.featured), asc(products.position), asc(products.name)),
     getDb().select().from(storeSettings).where(eq(storeSettings.id, STORE_ID)).limit(1),
   ])
-  return { products: items, whatsappPhone: settings?.whatsappPhone ?? '', available: true }
+  return { products: items, whatsappPhone: settings?.whatsappPhone ?? '', available: true, onlinePaymentMode: getCheckoutMode(process.env) }
 }
 
 export const getStore = createServerFn({ method: 'GET' }).handler(async () => {
@@ -56,7 +57,7 @@ export const getStore = createServerFn({ method: 'GET' }).handler(async () => {
   try {
     return await readStore()
   } catch {
-    return { products: sampleProducts, whatsappPhone: '', available: false }
+    return { products: sampleProducts, whatsappPhone: '', available: false, onlinePaymentMode: 'disabled' as const }
   }
 })
 
@@ -143,7 +144,7 @@ export const submitSellerApplication = createServerFn({ method: 'POST' })
       businessType: data.businessType,
       address: data.address,
       termsAcceptedAt: new Date().toISOString(),
-      termsVersion: 'seller-terms-v1-2026-12-28',
+      termsVersion: 'seller-terms-v4-2026-12-28',
       status: 'pending',
       createdAt: new Date().toISOString(),
     })
@@ -447,9 +448,10 @@ const razorpayPaymentInput = placeOrderInput
 export const createRazorpayOrder = createServerFn({ method: 'POST' })
   .validator(razorpayPaymentInput)
   .handler(async ({ data }) => {
-    const keyId = process.env.RAZORPAY_KEY_ID
-    const keySecret = process.env.RAZORPAY_KEY_SECRET
-    if (!keyId || !keySecret) throw new Error('Online payment is not configured yet. Please use Cash on Delivery.')
+    const mode = getCheckoutMode(process.env)
+    const keyId = process.env.RAZORPAY_KEY_ID?.trim()
+    const keySecret = process.env.RAZORPAY_KEY_SECRET?.trim()
+    if (mode === 'disabled' || !keyId || !keySecret) throw new Error('Online payment is not enabled yet. Please use Cash on Delivery.')
 
     const uniqueIds = [...new Set(data.items.map((item) => item.productId))]
     if (uniqueIds.length !== data.items.length) throw new Error('Duplicate cart items are not allowed.')
@@ -497,7 +499,7 @@ export const createRazorpayOrder = createServerFn({ method: 'POST' })
       paymentMethod: 'razorpay', paymentStatus: 'pending', status: 'placed',
       razorpayOrderId: razorpayOrder.id, createdAt: new Date().toISOString(),
     })
-    return { keyId, razorpayOrderId: razorpayOrder.id, amount: subtotal, currency: 'INR' as const, reference, customerName: data.customerName, phone: data.phone }
+    return { keyId, mode, razorpayOrderId: razorpayOrder.id, amount: subtotal, currency: 'INR' as const, reference, customerName: data.customerName, phone: data.phone }
   })
 
 const verifyRazorpayPaymentInput = z.object({
@@ -510,9 +512,9 @@ const verifyRazorpayPaymentInput = z.object({
 export const verifyRazorpayPayment = createServerFn({ method: 'POST' })
   .validator(verifyRazorpayPaymentInput)
   .handler(async ({ data }) => {
-    const keyId = process.env.RAZORPAY_KEY_ID
-    const keySecret = process.env.RAZORPAY_KEY_SECRET
-    if (!keyId || !keySecret) throw new Error('Online payment is not configured.')
+    const keyId = process.env.RAZORPAY_KEY_ID?.trim()
+    const keySecret = process.env.RAZORPAY_KEY_SECRET?.trim()
+    if (getVerificationMode(process.env) === 'disabled' || !keyId || !keySecret) throw new Error('Online payment verification is not configured.')
     const [order] = await getDb().select().from(orders)
       .where(eq(orders.reference, data.reference)).limit(1)
     if (!order || order.paymentMethod !== 'razorpay' || order.razorpayOrderId !== data.razorpayOrderId) {
@@ -601,14 +603,27 @@ async function createCommissionEntriesForOrder(orderId: string) {
   }
   const createdAt = new Date().toISOString()
   for (const [sellerId, grossAmount] of totals) {
-    const commissionAmount = Math.round(grossAmount * 0.05)
+    const previewTax = commissionTaxPreviewEnabled(process.env)
+    let commissionAlreadyThisMonth = 0
+    if (previewTax) {
+      const now = new Date(createdAt)
+      const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1)).toISOString()
+      const monthEnd = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1)).toISOString()
+      const monthEntries = await getDb().select({
+        commissionAmount: sellerCommissionEntries.commissionAmount,
+        createdAt: sellerCommissionEntries.createdAt,
+      }).from(sellerCommissionEntries).where(eq(sellerCommissionEntries.sellerId, sellerId))
+      commissionAlreadyThisMonth = monthEntries
+        .filter((entry) => entry.createdAt >= monthStart && entry.createdAt < monthEnd)
+        .reduce((sum, entry) => sum + entry.commissionAmount, 0)
+    }
+    const amounts = calculateCommission(grossAmount, commissionAlreadyThisMonth, previewTax)
     await getDb().insert(sellerCommissionEntries).values({
       id: crypto.randomUUID(),
       orderId,
       sellerId,
       grossAmount,
-      commissionAmount,
-      sellerAmount: grossAmount - commissionAmount,
+      ...amounts,
       status: 'earned',
       createdAt,
     }).onConflictDoNothing({
@@ -626,6 +641,8 @@ export const getAdminCommissions = createServerFn({ method: 'GET' }).handler(asy
     sellerName: sellerApplications.businessName,
     grossAmount: sellerCommissionEntries.grossAmount,
     commissionAmount: sellerCommissionEntries.commissionAmount,
+    commissionTaxAmount: sellerCommissionEntries.commissionTaxAmount,
+    platformBorneCommissionTaxAmount: sellerCommissionEntries.platformBorneCommissionTaxAmount,
     sellerAmount: sellerCommissionEntries.sellerAmount,
     status: sellerCommissionEntries.status,
     createdAt: sellerCommissionEntries.createdAt,
@@ -646,6 +663,8 @@ export const getSellerPayoutData = createServerFn({ method: 'GET' }).handler(asy
       orderId: sellerCommissionEntries.orderId,
       grossAmount: sellerCommissionEntries.grossAmount,
       commissionAmount: sellerCommissionEntries.commissionAmount,
+      commissionTaxAmount: sellerCommissionEntries.commissionTaxAmount,
+      platformBorneCommissionTaxAmount: sellerCommissionEntries.platformBorneCommissionTaxAmount,
       sellerAmount: sellerCommissionEntries.sellerAmount,
       status: sellerCommissionEntries.status,
       createdAt: sellerCommissionEntries.createdAt,

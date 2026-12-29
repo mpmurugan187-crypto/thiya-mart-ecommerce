@@ -54,7 +54,12 @@ function AdminCommissionsPage() {
     </section>
     {entries.length ? <div className="field-stack">{entries.map(entry => <section className="panel" key={entry.id} style={{ padding: 18 }}>
       <h2>{entry.orderReference}</h2><p><strong>Seller:</strong> {entry.sellerName}</p>
-      <p>Sale value: {formatPrice(entry.grossAmount)}</p><p>THIYA MART 5%: {formatPrice(entry.commissionAmount)}</p>
+      <p>Sale value: {formatPrice(entry.grossAmount)}</p>
+      <p>THIYA MART 5% commission: {formatPrice(entry.commissionAmount)}</p>
+      <p>Commission tax (staging-only preview, pending CA review): {formatPrice(entry.commissionTaxAmount)}</p>
+      <p>Seller bears GST below ₹1,00,000 monthly commission: {formatPrice(entry.commissionTaxAmount - entry.platformBorneCommissionTaxAmount)}</p>
+      <p>THIYA MART bears GST at/above ₹1,00,000 monthly commission: {formatPrice(entry.platformBorneCommissionTaxAmount)}</p>
+      <p><strong>Seller deductions: {formatPrice(entry.commissionAmount + entry.commissionTaxAmount - entry.platformBorneCommissionTaxAmount)}</strong></p>
       <p><strong>Seller payable: {formatPrice(entry.sellerAmount)}</strong></p>
       <p><small>Recorded: {new Date(entry.createdAt).toLocaleString()} · {entry.status}</small></p>
     </section>)}</div> : <section className="panel"><p>No completed, paid seller sales have generated commission records yet.</p></section>}

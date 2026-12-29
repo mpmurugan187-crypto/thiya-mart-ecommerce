@@ -72,6 +72,7 @@ function SellerRegisterPage() {
               <h2 id="seller-terms-heading">Seller terms &amp; conditions</h2>
               <ul>
                 <li>THIYA MART deducts a 5% marketplace commission from each completed sale.</li>
+                <li>A proposed commission-tax cost allocation is currently a staging-only preview. It does not deduct additional commission tax from production seller balances. THIYA MART will communicate the final reviewed policy and applicable terms before it takes effect.</li>
                 <li>The seller is responsible for product packing, shipping and courier charges.</li>
                 <li>The seller is responsible for applicable payment-processing charges and return/refund-related costs, subject to applicable law and the marketplace's published policies. Any deduction from settlement must be shown transparently.</li>
                 <li>THIYA MART does not undertake to pay these seller-side operating costs.</li>
