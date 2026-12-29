@@ -1,5 +1,5 @@
 import { Link, createFileRoute } from '@tanstack/react-router'
-import { handleAuthCallback, login, logout, requestPasswordRecovery, signup, updateUser } from '@netlify/identity'
+import { createSupabaseBrowserClient } from '@/lib/supabase/client'
 import { useEffect, useState, type FormEvent } from 'react'
 import { formatPrice } from '@/data/products'
 import { getCustomerAccountOrders } from '@/lib/store.functions'
@@ -20,16 +20,29 @@ function CustomerAccountPage() {
   const [notice, setNotice] = useState('')
 
   useEffect(() => {
-    if (!window.location.hash) return
-    void handleAuthCallback().then((result) => {
-      if (result?.type === 'recovery') {
-        setMode('reset')
-        setNotice('Choose a new password for your account.')
-      } else if (result?.type === 'confirmation') {
-        setMode('login')
-        setNotice('Email confirmed. You can now sign in.')
-      }
-    }).catch(() => setError('This account link could not be opened. Please request a new link.'))
+    let active = true
+    let unsubscribe = () => {}
+    try {
+      const supabase = createSupabaseBrowserClient()
+      supabase.auth.getSession().then(({ data }) => {
+        if (active && data.session) window.location.replace('/account')
+      })
+      const { data } = supabase.auth.onAuthStateChange((event, session) => {
+        if (!active) return
+        if (event === 'PASSWORD_RECOVERY') {
+          setMode('reset')
+          setNotice('Choose a new password for your account.')
+        } else if (event === 'SIGNED_IN' && session) {
+          window.location.replace('/account')
+        }
+      })
+      unsubscribe = () => data.subscription.unsubscribe()
+      const params = new URLSearchParams(window.location.search)
+      if (params.has('error')) setError('This account link could not be opened. Please request a new link.')
+    } catch {
+      setError('Supabase login is not configured yet. Please try again later.')
+    }
+    return () => { active = false; unsubscribe() }
   }, [])
 
   async function submit(event: FormEvent<HTMLFormElement>) {
@@ -41,17 +54,32 @@ function CustomerAccountPage() {
     setBusy(true); setError(''); setNotice('')
     try {
       if (mode === 'signup') {
-        await signup(email, password, { full_name: name })
+        const supabase = createSupabaseBrowserClient()
+        const result = await supabase.auth.signUp({
+          email, password, options: {
+            data: { full_name: name },
+            emailRedirectTo: window.location.origin + '/account',
+          },
+        })
+        if (result.error) throw result.error
         setMode('login')
         setNotice('Account created. Check your email for the confirmation link, then sign in.')
       } else if (mode === 'login') {
-        await login(email, password)
+        const supabase = createSupabaseBrowserClient()
+        const result = await supabase.auth.signInWithPassword({ email, password })
+        if (result.error) throw result.error
         window.location.replace('/account')
       } else if (mode === 'recovery') {
-        await requestPasswordRecovery(email)
+        const supabase = createSupabaseBrowserClient()
+        const result = await supabase.auth.resetPasswordForEmail(email, {
+          redirectTo: window.location.origin + '/account',
+        })
+        if (result.error) throw result.error
         setNotice('Password reset link sent. Check your email.')
       } else if (mode === 'reset') {
-        await updateUser({ password })
+        const supabase = createSupabaseBrowserClient()
+        const result = await supabase.auth.updateUser({ password })
+        if (result.error) throw result.error
         setMode('login')
         setNotice('Password updated. Please sign in.')
       }
@@ -62,7 +90,12 @@ function CustomerAccountPage() {
 
   async function signOut() {
     setBusy(true)
-    try { await logout(); window.location.replace('/account') }
+    try {
+      const supabase = createSupabaseBrowserClient()
+      const result = await supabase.auth.signOut()
+      if (result.error) throw result.error
+      window.location.replace('/account')
+    }
     catch { setError('Could not sign out. Please try again.') }
     finally { setBusy(false) }
   }
