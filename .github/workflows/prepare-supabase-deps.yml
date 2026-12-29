@@ -1,0 +1,47 @@
+name: Prepare Supabase client dependencies
+
+on:
+  push:
+    branches: ['supabase-migration-prep']
+    paths:
+      - '.github/workflows/prepare-supabase-deps.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  add-dependencies:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out migration branch
+        uses: actions/checkout@v4
+        with:
+          ref: supabase-migration-prep
+          token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Add official Supabase Auth and SSR packages
+        run: pnpm add @supabase/ssr @supabase/supabase-js
+      - name: Verify current app still builds and tests
+        run: |
+          pnpm build
+          pnpm typecheck
+          pnpm test
+      - name: Commit generated package manifest and lockfile
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add package.json pnpm-lock.yaml
+          if git diff --cached --quiet; then
+            echo "No dependency changes to commit."
+          else
+            git commit -m "chore: add Supabase SSR and Auth dependencies"
+            git push origin supabase-migration-prep
+          fi
