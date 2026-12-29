@@ -1,7 +1,7 @@
 import { createServerFn } from '@tanstack/react-start'
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import { setResponseHeader } from '@tanstack/react-start/server'
-import { getUser } from '@netlify/identity'
+import { getSupabaseUser } from './supabase/server'
 import { and, asc, desc, eq, inArray } from 'drizzle-orm'
 import { z } from 'zod'
 import { getDb } from '../../db/index'
@@ -9,19 +9,17 @@ import { customerComplaints, orders, products, sellerApplications, sellerCommiss
 import { categories, sampleProducts } from '@/data/products'
 import { calculateCommission, commissionTaxPreviewEnabled, getCheckoutMode, getVerificationMode } from './marketplace-policy'
 
-const OWNER_ID = '6b2f6af2b7db06332dda2bbc'
 const STORE_ID = 'thiya-mart'
 
-type NetlifyRuntime = typeof globalThis & {
-  Netlify?: { context?: { user?: { id: string } } | null }
-}
-
 async function adminIdentity() {
-  const owner = (globalThis as NetlifyRuntime).Netlify?.context?.user?.id === OWNER_ID
-  if (owner) return { access: 'owner' } as const
-
-  const user = await getUser()
-  return { access: user?.roles?.includes('admin') ? 'admin' : user ? 'denied' : 'guest' } as const
+  const user = await getSupabaseUser()
+  if (!user) return { access: 'guest' } as const
+  if (process.env.SUPABASE_OWNER_USER_ID && user.id === process.env.SUPABASE_OWNER_USER_ID) {
+    return { access: 'owner' } as const
+  }
+  const roles = user.app_metadata?.roles
+  const isAdmin = Array.isArray(roles) && roles.includes('admin')
+  return { access: isAdmin ? 'admin' : 'denied' } as const
 }
 
 async function requireAdmin() {
@@ -154,7 +152,7 @@ export const submitSellerApplication = createServerFn({ method: 'POST' })
 
 
 async function requireApprovedSeller() {
-  const user = await getUser()
+  const user = await getSupabaseUser()
   const email = user?.email?.trim().toLowerCase()
   if (!user || !email) throw new Error('Sign in with your approved seller account.')
   const [application] = await getDb().select().from(sellerApplications)
@@ -167,7 +165,7 @@ async function requireApprovedSeller() {
 
 export const getSellerDashboard = createServerFn({ method: 'GET' }).handler(async () => {
   setResponseHeader('Cache-Control', 'private, no-store')
-  const user = await getUser()
+  const user = await getSupabaseUser()
   if (!user) return { access: 'guest' as const, application: null, products: [] }
   const email = user.email?.trim().toLowerCase()
   if (!email) return { access: 'pending' as const, application: null, products: [] }
@@ -430,7 +428,7 @@ export const placeCashOnDeliveryOrder = createServerFn({ method: 'POST' })
       address: data.address,
       city: data.city,
       pincode: data.pincode,
-      customerId: (await getUser())?.id ?? null,
+      customerId: (await getSupabaseUser())?.id ?? null,
       items: JSON.stringify(snapshot),
       subtotal,
       paymentMethod: 'cash_on_delivery',
@@ -494,7 +492,7 @@ export const createRazorpayOrder = createServerFn({ method: 'POST' })
     await getDb().insert(orders).values({
       id, reference, customerName: data.customerName, phone: data.phone,
       address: data.address, city: data.city, pincode: data.pincode,
-      customerId: (await getUser())?.id ?? null,
+      customerId: (await getSupabaseUser())?.id ?? null,
       items: JSON.stringify(snapshot), subtotal,
       paymentMethod: 'razorpay', paymentStatus: 'pending', status: 'placed',
       razorpayOrderId: razorpayOrder.id, createdAt: new Date().toISOString(),
@@ -555,7 +553,7 @@ export const verifyRazorpayPayment = createServerFn({ method: 'POST' })
 
 export const getCustomerAccountOrders = createServerFn({ method: 'GET' }).handler(async () => {
   setResponseHeader('Cache-Control', 'private, no-store')
-  const user = await getUser()
+  const user = await getSupabaseUser()
   if (!user) return { access: 'guest' as const, email: null, orders: [] }
   const customerOrders = await getDb().select({
     id: orders.id,
