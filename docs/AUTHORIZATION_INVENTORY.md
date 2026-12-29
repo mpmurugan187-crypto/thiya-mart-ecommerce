@@ -22,6 +22,19 @@ This is a code-review note, not an implementation claim. It records the existing
 
 Before changing the auth provider, search the entire repository again for `getUser`, `@netlify/identity`, `Netlify.context`, and any role checks. This inventory is based on the inspected server-function and account-route files and is not a substitute for that final repository-wide scan.
 
+## Verified framework integration pattern
+
+The pinned app uses TanStack Start 1.169.4. The current official Supabase TanStack Start quickstart documents the compatible cookie-session pattern:
+- Browser client: `createBrowserClient` from `@supabase/ssr`.
+- Server client: `createServerClient` from `@supabase/ssr`.
+- Request cookie access: `getCookies()` from `@tanstack/react-start/server`.
+- Cookie writes: `setCookie()`; response headers: `setResponseHeader()`.
+- Server functions must create the server client inside the active request, then validate the session with Supabase Auth.
+
+Reference: https://supabase.com/docs/guides/getting-started/quickstarts/tanstack
+
+The repository does not yet have `@supabase/ssr` or `@supabase/supabase-js` in `package.json` or `pnpm-lock.yaml`. Add them using pnpm and commit the generated lockfile; do not hand-edit dependency resolution data. The official quickstart is a starting integration pattern, not proof that this marketplace's full authorization migration is complete.
+
 ## Supabase Auth implementation requirements
 
 1. Validate every session on the server using Supabase Auth's verified user lookup. Never authorize from a browser-provided user ID, email, role, or unverified JWT payload.
